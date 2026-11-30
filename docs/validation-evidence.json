@@ -1,0 +1,73 @@
+{
+  "validation_date": "2026-11-30",
+  "python": "3.11.8",
+  "implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+  "tests": {
+    "passed": 45,
+    "warnings": 1,
+    "warning_note": "Optional third-party SOCKS dependency warning; no network calls in these tests."
+  },
+  "lint": "passed",
+  "commands": [
+    {
+      "command": "python -m pytest",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m ruff check .",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m research_pipeline.cli demo --topic urban-trees --auto-approve",
+      "exit_code": 0
+    }
+  ],
+  "examples": [
+    {
+      "topic": "architecture",
+      "run_id": "2026-11-25-739b3487b5",
+      "replay_run_id": "2026-11-30-replay-d284f55c",
+      "status": "complete",
+      "report_sha256": "4e98f697d94aa572be0bfc5f3e9221a2081f698eb3a7e5402e711bb278a4fb8e",
+      "review_gates": 6,
+      "edited_gates": [
+        "01_scope",
+        "04_evidence"
+      ],
+      "identical_replay": true,
+      "external_requests": 0
+    },
+    {
+      "topic": "urban-trees",
+      "run_id": "2026-11-30-6fd365feb4",
+      "replay_run_id": "2026-11-30-replay-44de62c8",
+      "status": "complete",
+      "report_sha256": "bfcb96f934b8a09c966581a7754ad999589dede520f4307b78ebbd0200fc003c",
+      "review_gates": 6,
+      "edited_gates": [],
+      "identical_replay": true,
+      "external_requests": 0
+    }
+  ],
+  "clean_copy": {
+    "commands": [
+      {
+        "command": "uv sync --locked --no-editable",
+        "exit_code": 0,
+        "dependency_downloads_required": true
+      },
+      {
+        "command": "uv run --locked --no-editable --offline python scripts/replay_example.py architecture",
+        "exit_code": 0
+      },
+      {
+        "command": "uv run --locked --no-editable --offline python scripts/replay_example.py urban-trees",
+        "exit_code": 0
+      }
+    ],
+    "credentials_included": false,
+    "passed": true
+  },
+  "live_validation": "unverified; account credentials and available credits/quota required",
+  "review_operator": "assistant automation; independent user rehearsal not established"
+}

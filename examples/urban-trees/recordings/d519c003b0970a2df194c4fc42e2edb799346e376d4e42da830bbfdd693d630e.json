@@ -1,0 +1,18 @@
+{
+  "kind": "fetch",
+  "request": {
+    "url": "https://example.org/fixtures/fictional-street-observation-b",
+    "max_bytes": 10000000
+  },
+  "response": {
+    "ok": true,
+    "data": {
+      "url": "https://example.org/fixtures/fictional-street-observation-b",
+      "content_type": "text/markdown",
+      "body": "U1lOVEhFVElDIFRFQUNISU5HIFNPVVJDRS4gVGhpcyBpcyBhIGNvbnRyYXN0aW5nIGludmVudGVkIG9ic2VydmF0aW9uLCBub3QgYSBwdWJsaXNoZWQgc3R1ZHkuCgpJbiB0aGlzIHNlY29uZCBmaWN0aW9uYWwgZXhhbXBsZSwgdGhlIG9ic2VydmVycyBkaWQgbm90IGRldGVjdCBhIGNsZWFyIGFpci10ZW1wZXJhdHVyZSBkaWZmZXJlbmNlIGF0IHRoZWlyIHR3byBzdHJlZXQgc2Vuc29ycy4KClRoZSB0d28gZmljdGlvbmFsIGV4YW1wbGVzIHVzZSBkaWZmZXJlbnQgdGVtcGVyYXR1cmUgbWVhc3VyZW1lbnRzIGFuZCBjYW5ub3QgZXN0YWJsaXNoIGEgZ2VuZXJhbCBlZmZlY3Qgc2l6ZSBmb3IgdXJiYW4gdHJlZXMu",
+      "retrieved_at": "2026-11-23T00:00:00+00:00"
+    }
+  },
+  "request_count": 2,
+  "response_sha256": "acb1193f4291c689cc1f3b4fe181b6bf9ad12a424e63ec95c0c28c23c7ba79c8"
+}

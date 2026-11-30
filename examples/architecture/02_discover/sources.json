@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "id": "Sdace017957e6",
+      "title": "Authored teaching note: ICM (not a retrieved paper)",
+      "kind": "web",
+      "location": "https://example.org/fixtures/icm-teaching-note",
+      "snippet": "Synthetic discovery metadata; not evidence.",
+      "status": "discovered",
+      "retrieved_at": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    {
+      "id": "Sb2eb14b2b7e6",
+      "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+      "kind": "web",
+      "location": "https://example.org/fixtures/langgraph-teaching-note",
+      "snippet": "Synthetic discovery metadata; not evidence.",
+      "status": "discovered",
+      "retrieved_at": null,
+      "content_sha256": null,
+      "note": ""
+    }
+  ],
+  "queries": [
+    "ICM interpretable context methodology folder architecture",
+    "LangGraph persistence human review documentation"
+  ],
+  "notes": []
+}

@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+runs/
+dist/
+*.egg-info/
+.DS_Store
+.obsidian/
+.checks/
+examples/**/.lock

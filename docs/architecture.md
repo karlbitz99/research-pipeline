@@ -1,0 +1,125 @@
+# Architecture and data flow
+
+The project separates two concerns. **ICM describes which context a stage receives
+and which files it hands off. LangGraph decides when that stage runs.** A shared
+model client takes a different role at each model-driven stage. There is no team of
+independent agents exchanging messages.
+
+```mermaid
+flowchart TD
+    A[Question and explicit local documents] --> B[01 Scope: model]
+    B --> C[Human review]
+    C --> D[02 Discover: SerpApi and deterministic selection]
+    D --> E[Human review]
+    E --> F[03 Read: public fetch and text extraction]
+    F --> G[Human review]
+    G --> H[04 Evidence: model]
+    H --> I[Human review]
+    I -->|Gaps and available budget: at most once| D
+    I --> J[05 Draft: model]
+    J --> K[Human review]
+    K --> L[06 Verify: Python checks and model assessment]
+    L --> M[Human review]
+    M --> N[Report, sources, evidence, audit, manifest]
+```
+
+## ICM's five layers in this workspace
+
+| Layer | Location | Purpose |
+| --- | --- | --- |
+| 0: identity | `IDENTITY.md` | Establish the workspace and source-data boundary |
+| 1: routing | `CONTEXT.md` | Describe stage roles and shared conventions |
+| 2: stage contract | `stages/NN_name/CONTEXT.md` | Declare Inputs, Process, Outputs, Verify |
+| 3: references | `references/` | Supply stable evidence and writing standards |
+| 4: working artifacts | A single run directory | Supply the brief, source records, text, evidence, draft |
+
+The paper uses `CLAUDE.md` as its identity file. `IDENTITY.md` is this project's
+model-neutral equivalent. The application reads the layers explicitly; Hugging Face
+models do not discover these files by themselves. The Inputs table is executable
+configuration: `reference` enters the instruction bundle, `working` enters the data
+message, and `mechanical` is used by Python without entering that model prompt.
+
+Instruction bundles freeze on the first attempt at a stage, per execution generation
+and follow-up round. Edit a contract before its stage starts, or use `rerun` to apply
+a changed contract to an already attempted stage. Frozen bundles preserve what the
+model actually saw. Prompt recordings capture the complete request and parameters.
+
+## Graph state, files, and checkpoints
+
+Graph state contains small control values: entry stage, review stage, follow-up round,
+and routing decisions. Files contain the research. SQLite stores graph checkpoints
+under an execution thread ID derived from the run and generation.
+
+A stage node generates files. Its separate review node calls `interrupt()` first.
+When approval arrives, that node reloads, validates, and snapshots the files. This
+avoids placing completed generation before an interrupt that restarts on resume.
+The official [interrupt documentation](https://docs.langchain.com/oss/python/langgraph/interrupts)
+explains this behavior. The
+[SQLite checkpointer](https://docs.langchain.com/oss/python/langgraph/checkpointers)
+provides local persistence, not a substitute for the human-readable artifacts.
+
+## Handoff authority
+
+| Stage | Edit these files before approval | Generated views |
+| --- | --- | --- |
+| 01 | `plan.json` | `plan.md` |
+| 02 | `sources.json` | Original tool responses in recordings |
+| 03 | `sources.json`, `texts/*.md` | Selected `documents.json` |
+| 04 | `evidence.json` | `evidence.md` |
+| 05 | `draft.md` | Final linked report after verification |
+| 06 | Semantic commentary in `audit.json` | Mechanical checks recomputed on approval |
+
+Stage 03 regenerates its selected document view after review, so text corrections
+reach evidence extraction. Keep segment markers intact. Edits to source text are
+recorded; original downloaded bytes remain available for comparison. Such corrections
+are human contributions, not proof that the original source contained the corrected text.
+
+Changing an earlier approved handoff requires rerunning from that stage. A rerun
+archives dependent directories and final exports, starts a new checkpoint generation,
+and keeps request recordings for safe reuse. Existing upstream approvals remain valid
+only if their hashes still match. The original brief is snapshotted; start a new run
+to change it, or edit the scoped plan at its review gate.
+
+## Source processing and model boundaries
+
+SerpApi returns candidate URLs. Local documents take priority; web candidates retain
+SerpApi's result order after canonical URL deduplication. The prototype does not claim
+that search rank measures source quality. Review relevance and diversity yourself.
+
+The fetcher accepts public HTTP(S) locations, validates every redirect and resolved
+address, connects to that validated address, validates TLS, and limits download size.
+It sends no credentials or cookies to source sites and uses no browser or JavaScript.
+HTML main text is extracted by Trafilatura; PDFs use pypdf. PDF extraction preserves
+page identifiers but can lose visual reading order or table structure.
+
+Text is split into marked chunks. A simple lexical-overlap score selects chunks under
+the per-source character budget. This is an inspectable baseline, not semantic retrieval;
+it can miss relevant passages. Full normalized text and omission counts remain visible.
+There is no vector database. The combined context has a separate character limit; an
+overflow stops with an error rather than silently dropping declared inputs.
+
+Models receive source material inside a JSON data envelope. They have no shell,
+arbitrary file reader, or unrestricted tool execution interface. This limits what a
+source instruction can cause, but does not prove the model will resist every attempt
+to influence its prose. Human review and output validation still matter.
+
+## Provenance and reproducibility
+
+Each evidence record names a source, segment, and exact excerpt. A mechanical check
+proves the excerpt occurs in the approved extracted segment. It does **not** prove
+the interpretation is warranted, the source is reliable, or the research is complete.
+
+Recordings are addressed by the hash of the full request. They include model settings,
+schemas, messages, redacted provider responses, and response integrity hashes. Raw source
+bytes, content hashes, dependency versions, frozen instructions, and review snapshots
+make the run inspectable. File writes are atomic; a per-run lock prevents concurrent
+terminal commands from mutating the same run. A killed process can leave a failed
+attempt whose API charge is unknown, so exactly-once billing is not promised.
+
+Replay creates a new run, uses frozen instructions and saved responses, and reapplies
+saved review edits. Missing responses or damaged snapshots stop replay. Execution
+transcripts reproduce the original budget decisions, including exhausted quotas.
+Actual request counters stay zero during replay; `replay_budget` records the original
+logical budget. Reports can match byte-for-byte while run IDs, manifests, review times,
+and cache statistics differ. Reproducibility assumes the pinned code/dependencies and
+unaltered saved artifacts; it is not a promise about new live model generations.

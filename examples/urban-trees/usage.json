@@ -1,0 +1,9 @@
+{
+  "model_requests": 4,
+  "search_requests": 2,
+  "fetch_requests": 2,
+  "cache_hits": 0,
+  "prompt_tokens": 0,
+  "completion_tokens": 0,
+  "external_requests": 0
+}

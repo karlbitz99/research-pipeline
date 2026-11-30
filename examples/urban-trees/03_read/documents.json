@@ -1,0 +1,60 @@
+{
+  "documents": [
+    {
+      "source": {
+        "id": "Se734fa81928b",
+        "title": "Fictional teaching observation A — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-a",
+        "snippet": "Synthetic discovery metadata; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
+        "note": ""
+      },
+      "segments": [
+        {
+          "id": "p1-b1",
+          "text": "SYNTHETIC TEACHING SOURCE. These fictional observations are for software testing; they are not scientific results."
+        },
+        {
+          "id": "p1-b2",
+          "text": "In this fictional example, a shaded pavement measurement was cooler than a nearby sunlit pavement measurement during one afternoon."
+        },
+        {
+          "id": "p1-b3",
+          "text": "The fictional observers measured surface temperature, not air temperature, and did not control for differences in pavement material."
+        }
+      ],
+      "omitted_segments": 0
+    },
+    {
+      "source": {
+        "id": "S8c36a7864661",
+        "title": "Fictional teaching observation B — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-b",
+        "snippet": "Synthetic discovery metadata; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
+        "note": ""
+      },
+      "segments": [
+        {
+          "id": "p1-b1",
+          "text": "SYNTHETIC TEACHING SOURCE. This is a contrasting invented observation, not a published study."
+        },
+        {
+          "id": "p1-b2",
+          "text": "In this second fictional example, the observers did not detect a clear air-temperature difference at their two street sensors."
+        },
+        {
+          "id": "p1-b3",
+          "text": "The two fictional examples use different temperature measurements and cannot establish a general effect size for urban trees."
+        }
+      ],
+      "omitted_segments": 0
+    }
+  ]
+}

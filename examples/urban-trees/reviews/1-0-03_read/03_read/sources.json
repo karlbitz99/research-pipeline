@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "id": "Se734fa81928b",
+      "title": "Fictional teaching observation A — no real experiment",
+      "kind": "web",
+      "location": "https://example.org/fixtures/fictional-street-observation-a",
+      "snippet": "Synthetic discovery metadata; not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
+      "note": ""
+    },
+    {
+      "id": "S8c36a7864661",
+      "title": "Fictional teaching observation B — no real experiment",
+      "kind": "web",
+      "location": "https://example.org/fixtures/fictional-street-observation-b",
+      "snippet": "Synthetic discovery metadata; not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
+      "note": ""
+    }
+  ],
+  "queries": [
+    "urban trees summer street temperature shade measurements",
+    "urban tree cooling air surface temperature limitations"
+  ],
+  "notes": []
+}

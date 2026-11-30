@@ -1,0 +1,19 @@
+{
+  "mechanical_issues": [],
+  "semantic_review": {
+    "summary": "Scripted review only; no model has evaluated semantic support.",
+    "issues": [
+      {
+        "severity": "warning",
+        "description": "Synthetic fixture: semantic quality and live integrations are unverified.",
+        "evidence_ids": []
+      }
+    ]
+  },
+  "citation_count": 4,
+  "evidence_count": 4,
+  "limitations": [
+    "Real studies, measurement methods, weather conditions, and quantitative effect estimates are needed before answering the scientific question.",
+    "Scripted offline fixture with synthetic teaching sources; no fresh research."
+  ]
+}

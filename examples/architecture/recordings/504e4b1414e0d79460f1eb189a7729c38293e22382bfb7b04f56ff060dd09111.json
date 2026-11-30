@@ -1,0 +1,31 @@
+{
+  "kind": "search",
+  "request": {
+    "parameters": {
+      "engine": "google",
+      "q": "ICM interpretable context methodology folder architecture",
+      "hl": "en",
+      "gl": "us"
+    },
+    "attempt": 0
+  },
+  "response": {
+    "ok": true,
+    "data": {
+      "organic_results": [
+        {
+          "title": "Authored teaching note: ICM (not a retrieved paper)",
+          "link": "https://example.org/fixtures/icm-teaching-note",
+          "snippet": "Synthetic discovery metadata; not evidence."
+        },
+        {
+          "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+          "link": "https://example.org/fixtures/langgraph-teaching-note",
+          "snippet": "Synthetic discovery metadata; not evidence."
+        }
+      ]
+    }
+  },
+  "request_count": 1,
+  "response_sha256": "a4f3c0f6762ff7103f4f5aad452b08165b5bd4580f1344ae5fd725c882d81799"
+}

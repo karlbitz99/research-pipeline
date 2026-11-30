@@ -1,0 +1,31 @@
+{
+  "kind": "search",
+  "request": {
+    "parameters": {
+      "engine": "google",
+      "q": "urban tree cooling air surface temperature limitations",
+      "hl": "en",
+      "gl": "us"
+    },
+    "attempt": 0
+  },
+  "response": {
+    "ok": true,
+    "data": {
+      "organic_results": [
+        {
+          "title": "Fictional teaching observation A — no real experiment",
+          "link": "https://example.org/fixtures/fictional-street-observation-a",
+          "snippet": "Synthetic discovery metadata; not evidence."
+        },
+        {
+          "title": "Fictional teaching observation B — no real experiment",
+          "link": "https://example.org/fixtures/fictional-street-observation-b",
+          "snippet": "Synthetic discovery metadata; not evidence."
+        }
+      ]
+    }
+  },
+  "request_count": 2,
+  "response_sha256": "c48b2f2e349a64f3c052b0db61de4b0a43b72fd1df266f0bb277d600c4115265"
+}

@@ -1,0 +1,62 @@
+{
+  "items": [
+    {
+      "id": "E1",
+      "claim": "The ICM teaching note describes explicit stage responsibilities through numbered folders and Markdown contracts.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b2",
+      "excerpt": "ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E2",
+      "claim": "Separating stable references from working files creates a visible human edit surface.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b3",
+      "excerpt": "Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E3",
+      "claim": "The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b4",
+      "excerpt": "The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E4",
+      "claim": "LangGraph supplies explicit execution state and persistence.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b2",
+      "excerpt": "LangGraph models execution as state, nodes, and edges. Checkpointers preserve execution state between invocations.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E5",
+      "claim": "Separating generation from review avoids repeating generation when an interrupt resumes.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b3",
+      "excerpt": "An interrupt pauses execution for outside input. Resuming restarts the interrupted node, so completed generation belongs in a separate node.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E6",
+      "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b4",
+      "excerpt": "Using LangGraph with ICM is a hybrid design choice. Folder contracts organize context while the graph controls routing and recovery.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    }
+  ],
+  "gaps": [
+    "This fixture does not measure model quality, live API compatibility, or comparative workflow performance."
+  ],
+  "followup_queries": []
+}

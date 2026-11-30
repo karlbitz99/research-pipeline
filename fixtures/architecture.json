@@ -1,0 +1,37 @@
+{
+  "question": "When do LangGraph and ICM help a research workflow?",
+  "subquestions": ["What does each approach control?", "How can people inspect and correct work?", "What evidence supports choosing the hybrid?"],
+  "queries": ["ICM interpretable context methodology folder architecture", "LangGraph persistence human review documentation"],
+  "sources": [
+    {
+      "url": "https://example.org/fixtures/icm-teaching-note",
+      "title": "Authored teaching note: ICM (not a retrieved paper)",
+      "paragraphs": [
+        "SYNTHETIC TEACHING SOURCE. This authored note summarizes ideas for an offline software demonstration; it is not a retrieved copy of the paper.",
+        "ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs.",
+        "Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them.",
+        "The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models."
+      ]
+    },
+    {
+      "url": "https://example.org/fixtures/langgraph-teaching-note",
+      "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+      "paragraphs": [
+        "SYNTHETIC TEACHING SOURCE. This is an authored summary for exercising the offline pipeline.",
+        "LangGraph models execution as state, nodes, and edges. Checkpointers preserve execution state between invocations.",
+        "An interrupt pauses execution for outside input. Resuming restarts the interrupted node, so completed generation belongs in a separate node.",
+        "Using LangGraph with ICM is a hybrid design choice. Folder contracts organize context while the graph controls routing and recovery."
+      ]
+    }
+  ],
+  "facts": [
+    {"source": 0, "paragraph": 1, "claim": "ICM makes stage responsibilities explicit through folder structure and contracts.", "kind": "supported"},
+    {"source": 0, "paragraph": 2, "claim": "Separating stable references from working files creates a visible human edit surface.", "kind": "supported"},
+    {"source": 0, "paragraph": 3, "claim": "The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation.", "kind": "inference"},
+    {"source": 1, "paragraph": 1, "claim": "LangGraph supplies explicit execution state and persistence.", "kind": "supported"},
+    {"source": 1, "paragraph": 2, "claim": "Separating generation from review avoids repeating generation when an interrupt resumes.", "kind": "supported"},
+    {"source": 1, "paragraph": 3, "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.", "kind": "inference"}
+  ],
+  "gaps": ["This fixture does not measure model quality, live API compatibility, or comparative workflow performance."],
+  "references": ["https://arxiv.org/abs/2603.16021v2", "https://docs.langchain.com/oss/python/langgraph/overview", "https://docs.langchain.com/oss/python/langgraph/interrupts"]
+}

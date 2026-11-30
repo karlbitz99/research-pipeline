@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-11-25-739b3487b5",
+  "started_at": "2026-11-25T22:30:32.793443+00:00",
+  "brief_sha256": "bba430255131e9f7d3e901d26434f69eb715e1c6789f0d9dbd150af88d0f8ec2",
+  "implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+  "mode": "demo",
+  "fixture": "architecture",
+  "replay_source": null,
+  "replay_generation": null,
+  "replay_budget": {},
+  "generation": 1,
+  "entry_stage": "01_scope",
+  "round": 0,
+  "status": "complete",
+  "pending_stage": null,
+  "error": null,
+  "settings": {
+    "model": "Qwen/Qwen3-32B",
+    "provider": "cerebras",
+    "temperature": 0.2,
+    "limits": {
+      "search_requests": 5,
+      "sources": 8,
+      "model_requests": 16,
+      "followup_rounds": 1,
+      "max_output_tokens": 2000,
+      "context_chars": 60000,
+      "source_chars": 6000,
+      "download_bytes": 10000000
+    }
+  },
+  "usage": {
+    "model_requests": 4,
+    "search_requests": 2,
+    "fetch_requests": 2,
+    "cache_hits": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "external_requests": 0
+  },
+  "dependencies": {
+    "python": "3.11.8",
+    "icm-research-pipeline": "0.1.0",
+    "langgraph": "1.2.24",
+    "langgraph-checkpoint-sqlite": "3.1.3",
+    "huggingface-hub": "1.33.0",
+    "pydantic": "2.14.4",
+    "pypdf": "6.21.4",
+    "trafilatura": "2.4.0",
+    "typer": "0.29.2",
+    "httpx": "0.28.1"
+  },
+  "initial_hashes": {
+    "06_verify/audit.json": "3077e6596d6a3c0e97ad5afb439d2550f715b1dcec56da404ab9cdbda32bbccf"
+  },
+  "reviews": [
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "01_scope",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:24.689953+00:00",
+      "before_hashes": {
+        "01_scope/plan.json": "40befb68323776119f6b1c1604110c9d8719984b1394a660068514ad941e016e"
+      },
+      "after_hashes": {
+        "01_scope/plan.json": "52768d7c3f4a1537efa31a44bdd052ed80e4aaa7cbce0810684d1b87238cb591"
+      },
+      "snapshot": "reviews/1-0-01_scope"
+    },
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "02_discover",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:25.266386+00:00",
+      "before_hashes": {
+        "02_discover/sources.json": "7ee95b8654eb405149fd587ff85ffd2bbaadc0770ebea15c6daf0aa81ae58461"
+      },
+      "after_hashes": {
+        "02_discover/sources.json": "7ee95b8654eb405149fd587ff85ffd2bbaadc0770ebea15c6daf0aa81ae58461"
+      },
+      "snapshot": "reviews/1-0-02_discover"
+    },
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "03_read",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:25.828275+00:00",
+      "before_hashes": {
+        "03_read/sources.json": "73156a5ccb278ff01b419daf581e1dbf079138ed51a12f0452040f382c505c86",
+        "03_read/texts/Sb2eb14b2b7e6.md": "34dc89549d4ed5e89240921870ec1a1c57d73fe653e41afd4a8af4ed0297d948",
+        "03_read/texts/Sdace017957e6.md": "26760ef584667761f19abfe81b74d1af94f192161b87b763b9a23a7f6335fef6"
+      },
+      "after_hashes": {
+        "03_read/sources.json": "73156a5ccb278ff01b419daf581e1dbf079138ed51a12f0452040f382c505c86",
+        "03_read/texts/Sb2eb14b2b7e6.md": "34dc89549d4ed5e89240921870ec1a1c57d73fe653e41afd4a8af4ed0297d948",
+        "03_read/texts/Sdace017957e6.md": "26760ef584667761f19abfe81b74d1af94f192161b87b763b9a23a7f6335fef6"
+      },
+      "snapshot": "reviews/1-0-03_read"
+    },
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "04_evidence",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:26.383582+00:00",
+      "before_hashes": {
+        "04_evidence/evidence.json": "15d5a7c12a54588af0b708c351d1d9f2f0fd68af97c797811de994c4e4865458"
+      },
+      "after_hashes": {
+        "04_evidence/evidence.json": "173dde8196492edfa733200de02dd450d10356d38d179acd5934b186e0a4c8c7"
+      },
+      "snapshot": "reviews/1-0-04_evidence"
+    },
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "05_draft",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:26.946681+00:00",
+      "before_hashes": {
+        "05_draft/draft.md": "cfe3c5ab824ad00a403f0f7086bf9c154140da7485bac2aba233ac494d0d2782"
+      },
+      "after_hashes": {
+        "05_draft/draft.md": "cfe3c5ab824ad00a403f0f7086bf9c154140da7485bac2aba233ac494d0d2782"
+      },
+      "snapshot": "reviews/1-0-05_draft"
+    },
+    {
+      "generation": 1,
+      "round": 0,
+      "stage": "06_verify",
+      "action": "approve",
+      "approved_at": "2026-11-30T15:58:27.484201+00:00",
+      "before_hashes": {
+        "06_verify/audit.json": "3077e6596d6a3c0e97ad5afb439d2550f715b1dcec56da404ab9cdbda32bbccf"
+      },
+      "after_hashes": {
+        "06_verify/audit.json": "3077e6596d6a3c0e97ad5afb439d2550f715b1dcec56da404ab9cdbda32bbccf"
+      },
+      "snapshot": "reviews/1-0-06_verify"
+    }
+  ],
+  "live_integrations": {
+    "hugging_face": "unverified",
+    "serpapi": "unverified"
+  }
+}

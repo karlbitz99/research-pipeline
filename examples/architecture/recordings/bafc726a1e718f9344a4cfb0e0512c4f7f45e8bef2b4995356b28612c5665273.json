@@ -1,0 +1,18 @@
+{
+  "kind": "fetch",
+  "request": {
+    "url": "https://example.org/fixtures/icm-teaching-note",
+    "max_bytes": 10000000
+  },
+  "response": {
+    "ok": true,
+    "data": {
+      "url": "https://example.org/fixtures/icm-teaching-note",
+      "content_type": "text/markdown",
+      "body": "U1lOVEhFVElDIFRFQUNISU5HIFNPVVJDRS4gVGhpcyBhdXRob3JlZCBub3RlIHN1bW1hcml6ZXMgaWRlYXMgZm9yIGFuIG9mZmxpbmUgc29mdHdhcmUgZGVtb25zdHJhdGlvbjsgaXQgaXMgbm90IGEgcmV0cmlldmVkIGNvcHkgb2YgdGhlIHBhcGVyLgoKSUNNIG9yZ2FuaXplcyBzZXF1ZW50aWFsIHdvcmsgaW50byBudW1iZXJlZCBzdGFnZSBmb2xkZXJzLCB3aXRoIE1hcmtkb3duIGNvbnRyYWN0cyB0aGF0IHNwZWNpZnkgaW5wdXRzLCBwcm9jZXNzaW5nLCBhbmQgb3V0cHV0cy4KClN0YWJsZSByZWZlcmVuY2UgbWF0ZXJpYWwgaXMgc2VwYXJhdGUgZnJvbSBydW4tc3BlY2lmaWMgd29ya2luZyBhcnRpZmFjdHMuIEh1bWFucyBjYW4gZWRpdCBpbnRlcm1lZGlhdGUgZmlsZXMgYmVmb3JlIHRoZSBuZXh0IHN0YWdlIHJlYWRzIHRoZW0uCgpUaGUgSUNNIHBhcGVyIHJlcG9ydHMgaW5mb3JtYWwgcHJhY3RpdGlvbmVyIGV4cGVyaWVuY2UgcmF0aGVyIHRoYW4gYSBjb250cm9sbGVkIGNvbXBhcmlzb24uIEl0cyBkZXNjcmliZWQgaW1wbGVtZW50YXRpb25zIHVzZWQgQ2xhdWRlIG1vZGVscy4=",
+      "retrieved_at": "2026-11-23T00:00:00+00:00"
+    }
+  },
+  "request_count": 1,
+  "response_sha256": "ba63182f51611c747e4c817eb55bf0ef835745227f0fbb858abb208866711849"
+}

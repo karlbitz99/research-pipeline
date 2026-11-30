@@ -1,0 +1,16 @@
+{
+  "question": "When do LangGraph and ICM help a research workflow?",
+  "subquestions": [
+    "Which responsibilities belong to ICM, and which capabilities does LangGraph add?",
+    "How can people inspect and correct work?",
+    "What evidence supports choosing the hybrid?"
+  ],
+  "queries": [
+    "ICM interpretable context methodology folder architecture",
+    "LangGraph persistence human review documentation"
+  ],
+  "selection_criteria": [
+    "Prefer primary sources in live research",
+    "Expose limitations"
+  ]
+}

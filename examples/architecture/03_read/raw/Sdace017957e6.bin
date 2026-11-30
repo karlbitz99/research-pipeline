@@ -1,0 +1,7 @@
+SYNTHETIC TEACHING SOURCE. This authored note summarizes ideas for an offline software demonstration; it is not a retrieved copy of the paper.
+
+ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs.
+
+Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them.
+
+The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models.

@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "id": "E1",
+      "claim": "The first fictional observation describes a cooler shaded surface at one time and place.",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b2",
+      "excerpt": "In this fictional example, a shaded pavement measurement was cooler than a nearby sunlit pavement measurement during one afternoon.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E2",
+      "claim": "The first fictional observation cannot establish an air-temperature effect or isolate the role of trees.",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b3",
+      "excerpt": "The fictional observers measured surface temperature, not air temperature, and did not control for differences in pavement material.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E3",
+      "claim": "The second fictional observation reports no clear air-temperature difference.",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b2",
+      "excerpt": "In this second fictional example, the observers did not detect a clear air-temperature difference at their two street sensors.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    },
+    {
+      "id": "E4",
+      "claim": "The apparent contrast requires attention to measurement type; these examples do not establish a general cooling estimate.",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b3",
+      "excerpt": "The two fictional examples use different temperature measurements and cannot establish a general effect size for urban trees.",
+      "kind": "conflict",
+      "explanation": "Scripted teaching interpretation; requires human review."
+    }
+  ],
+  "gaps": [
+    "Real studies, measurement methods, weather conditions, and quantitative effect estimates are needed before answering the scientific question."
+  ],
+  "followup_queries": []
+}

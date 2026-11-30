@@ -1,0 +1,12 @@
+{
+  "before": {
+    "model_requests": 0,
+    "search_requests": 0,
+    "fetch_requests": 0
+  },
+  "after": {
+    "model_requests": 1,
+    "search_requests": 0,
+    "fetch_requests": 0
+  }
+}
