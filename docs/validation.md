@@ -1,12 +1,12 @@
 # Validation record
 
-Revalidated locally on 30 November 2026 using Python 3.11.8 and the included uv lockfile.
+Revalidated locally on 1 December 2026 using Python 3.11.8 and the included uv lockfile.
 The original implementation checks were performed on 23 November; the table below records
 the submission preparation checks and retained document-ingestion evidence.
 
 | Check | Result |
 | --- | --- |
-| Automated tests | 45 passed |
+| Automated tests | 53 passed, including 8 private key-setup tests |
 | Ruff | Passed |
 | Separate-process resume with edited handoff | Passed |
 | Clean copied checkout, locked installation, both published replays | Passed; locked packages downloaded where the cache was missing |
@@ -14,14 +14,18 @@ the submission preparation checks and retained document-ingestion evidence.
 | Architecture and urban-tree fixture workflows | Both completed; architecture walkthrough resumed through six gates with edits at Scope and Evidence |
 | Strict replay for both final examples | Byte-identical reports, zero external requests |
 | Local documentation links | Checked; no missing targets |
-| Real Hugging Face / SerpApi calls | Not performed; live integrations remain unverified |
+| Hugging Face live access | Token authentication/permissions and a schema-valid live Scope response passed after credits were added |
+| SerpApi live access | Account authentication and one independent search passed; 10 organic results returned |
+| End-to-end live report | Not yet generated; workflow paused for Scope review |
 
 The tests cover review edits, reruns, invalidation, bounded follow-up, replay integrity,
 missing cache entries, exhausted budgets, malformed JSON, mocked service contracts,
 live-mode wiring with mocked boundaries, failed-stage recovery, source parsing failures,
 public-address/redirect checks, path containment, and citation/excerpt checks. An optional
 SOCKS-support warning is emitted by a third-party import in this environment; it does not
-affect these no-network tests. Model quality and scientific validity were not evaluated.
+affect these no-network tests. A live planning error was identified and corrected at the
+Scope gate: ICM was mischaracterized as policy enforcement, and source domains were
+unverified. This is not a controlled evaluation of model quality or scientific validity.
 
 ## Submitted examples
 

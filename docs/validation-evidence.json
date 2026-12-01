@@ -68,6 +68,61 @@
     "credentials_included": false,
     "passed": true
   },
-  "live_validation": "unverified; account credentials and available credits/quota required",
-  "review_operator": "assistant automation; independent user rehearsal not established"
+  "live_validation": "Hugging Face schema-valid live Scope response and one independent SerpApi search passed; workflow paused for Scope review, no live report yet.",
+  "review_operator": "assistant automation; independent user rehearsal not established",
+  "credential_setup_validation": {
+    "date": "2026-12-01",
+    "total_tests_passed": 53,
+    "key_setup_tests": 8,
+    "lint": "passed"
+  },
+  "live_access": {
+    "date": "2026-12-01",
+    "current_run": "2026-12-01-1839edc727",
+    "earlier_run": "2026-12-01-b86d8fd695",
+    "hugging_face": {
+      "authentication": "passed",
+      "inference_permission": "present",
+      "generation": "passed: schema-valid Scope plan",
+      "billing_blocker": "resolved after account credits added"
+    },
+    "serpapi": {
+      "authentication": "passed",
+      "search": "verified by successful live search"
+    },
+    "limits": {
+      "model_attempts": 8,
+      "search_attempts": 2,
+      "sources": 3
+    },
+    "used": {
+      "model_attempts": 5,
+      "search_attempts": 1
+    },
+    "remaining": {
+      "model_attempts": 3,
+      "search_attempts": 1
+    },
+    "profile": {
+      "model": "Qwen/Qwen3-32B:deepinfra",
+      "sdk_provider": "auto"
+    },
+    "run_status": "awaiting_review",
+    "pending_stage": "01_scope",
+    "end_to_end_report_generated": false,
+    "checks": {
+      "hugging_face_authentication_http": 200,
+      "hugging_face_inference_permission_present": true,
+      "initial_provider_specific_route_http": 400,
+      "initial_unified_router_inference_http": 402,
+      "current_structured_scope_response": "passed after credits added",
+      "serpapi_account_http": 200,
+      "serpapi_live_search_result_count": 10
+    },
+    "scope_review": {
+      "issue": "Generated plan mischaracterized ICM as policy enforcement and named unverified source domains.",
+      "correction": "Expanded ICM explicitly, restored the paper definition, replaced source criteria with primary documentation, and limited discovery to the one remaining search.",
+      "review_operator": "assistant; awaiting user Scope approval"
+    }
+  }
 }

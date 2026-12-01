@@ -5,12 +5,40 @@ selected live run. The tests use mocked service responses; fixtures use no servi
 
 ## Credentials
 
+For guided setup, first create a fine-grained token at
+[Hugging Face token settings](https://huggingface.co/settings/tokens), enable
+**Make calls to Inference Providers**, and confirm inference credits are available.
+Obtain the search key from [SerpApi API key settings](https://serpapi.com/manage-api-key).
+Then run this in your own Terminal window:
+
+```sh
+uv run --no-editable python scripts/configure_keys.py
+```
+
+The helper prompts for each key with hidden input. Pasting may show no characters;
+press Enter after each key. It preserves other settings, saves `.env` atomically with
+owner-only permissions, and refuses input if the terminal cannot hide it. The script
+does not contact either service. Keep the key values out of chat and screenshots.
+
+Check that uv can load both saved credentials without printing their values:
+
+```sh
+uv run --env-file .env --no-editable research doctor
+```
+
+Expected: `HF_TOKEN: set` and `SERPAPI_API_KEY: set`. Presence does not verify permissions,
+credits, quota, or model compatibility; those are checked by actual live requests.
+
+### Other ways to configure
+
 Create a Hugging Face token with inference permissions and a SerpApi account key.
 Set them in your terminal without putting their real values in version-controlled files:
 
 ```sh
 export HF_TOKEN='YOUR_TOKEN'
 export SERPAPI_API_KEY='YOUR_KEY'
+export HF_MODEL_ID='Qwen/Qwen3-32B:deepinfra'
+export HF_PROVIDER='auto'
 uv run --no-editable research doctor
 ```
 
@@ -39,11 +67,23 @@ Verify your own account limits; no purchase, subscription, or credit top-up is p
 
 ## Model profile and compatibility
 
-The initial profile is `Qwen/Qwen3-32B`, provider `cerebras`, temperature `0.2`, and
-2,000 maximum output tokens per model request. This follows Hugging Face's
-[structured-output example](https://huggingface.co/docs/inference-providers/en/guides/structured-output).
-Provider availability changes. The first scope request uses a strict JSON schema and
-acts as the compatibility check before any search requests occur.
+The live-test configuration uses model `Qwen/Qwen3-32B:deepinfra`, SDK provider `auto`,
+temperature `0.2`, and 2,000 maximum output tokens per model request. The SDK's `auto`
+selection sends chat requests to Hugging Face's unified router; the `:deepinfra` suffix
+pins the actual provider. It does not allow replacement by a different provider.
+[Routing documentation](https://huggingface.co/docs/inference-providers/en/routing)
+
+On 1 December 2026, the authenticated router catalog advertised DeepInfra with structured
+output support for Qwen/Qwen3-32B. The older provider-specific SDK route returned HTTP
+400 (model not supported), even though the public Hub mapping listed it. This profile
+uses the documented unified route instead. The setup helper adds it when settings are
+absent, and preserves existing settings. `.env.example` contains this profile. The
+application's original historical default remains Cerebras when no override is supplied.
+
+Hugging Face's [structured-output example](https://huggingface.co/docs/inference-providers/en/guides/structured-output)
+demonstrates the model and JSON-schema interface. A public catalog entry establishes
+advertised availability, not authenticated schema compatibility. The first scope
+request checks that combination before any search requests occur.
 
 Override explicitly if that pair is unavailable:
 
@@ -58,7 +98,7 @@ recordings include the returned model identifier and reported token usage.
 ## First live run
 
 ```sh
-uv run --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --input /path/to/2603.16021v2.pdf
+uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --provider auto --model Qwen/Qwen3-32B:deepinfra --input /path/to/2603.16021v2.pdf --max-sources 3 --max-search-calls 2 --max-model-calls 8
 ```
 
 Review each stage. Hugging Face becomes verified for that run after a schema-valid live

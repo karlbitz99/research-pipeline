@@ -19,6 +19,14 @@
 The initial model/provider pair is a configurable documented example, not a permanent
 availability guarantee. Live scope checks compatibility and refuses silent fallback.
 
+On 1 December 2026, Hugging Face's public catalog listed DeepInfra for Qwen/Qwen3-32B,
+but the older provider-specific SDK route returned HTTP 400 (model not supported).
+The authenticated unified-router catalog advertised the model with DeepInfra and schema
+support. The setup profile therefore uses SDK provider `auto` and model
+`Qwen/Qwen3-32B:deepinfra`: the router suffix pins the actual provider explicitly.
+Saved offline examples retain their original settings and remain reproducible. Catalog
+availability still requires an authenticated structured-response test before verification.
+
 Future work should follow an observed need: better retrieval, independent semantic review,
 OCR, Graphify export, or a browser interface. Avoid adding them merely to make the project
 look more agentic. First measure where the current workflow fails the research task.

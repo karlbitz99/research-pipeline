@@ -5,18 +5,20 @@ documents into an evidence-backed report. **LangGraph controls execution; Interp
 Context Methodology (ICM) organizes scoped context and editable handoffs.** Hugging Face
 provides the live model integration, and SerpApi provides web discovery.
 
-**Submission status - 30 November 2026:** the offline workflow, review/resume behavior,
-and deterministic replay are verified. The repository includes two synthetic examples.
-Live Hugging Face and SerpApi calls remain unverified until account access is configured
-and a real run succeeds. Scripted examples are not fresh research or evidence of model quality.
+**Status - 1 December 2026:** offline workflow, review/resume behavior, and replay are
+verified, with 53 tests passing. Hugging Face returned a schema-valid live Scope plan,
+and an independent SerpApi search returned 10 results. The workflow is paused for Scope
+review; an end-to-end live report has not yet been generated. See
+[live validation evidence](docs/live-validation.json). The included synthetic examples
+are not fresh research or evidence of model quality.
 
 ## Assignment coverage
 
 | Requirement | Implementation and evidence |
 | --- | --- |
 | Investigate LangGraph architecture | Six-stage StateGraph, explicit routing, review interrupts, and SQLite checkpoints; [architecture](docs/architecture.md) |
-| Use Hugging Face | InferenceClient adapter with strict JSON schemas, bounded retries, configurable model/provider, and mocked integration tests |
-| Use the specified search engine | SerpApi Google Search adapter; query limits, deduplication, and separate source fetching; live verification pending |
+| Use Hugging Face | InferenceClient adapter with strict schemas and bounded retries; authenticated, schema-valid live Scope response verified |
+| Use the specified search engine | SerpApi Google Search adapter; account authentication and one real search verified on 1 December |
 | Use the attached ICM paper | Five-layer context hierarchy, Markdown stage contracts, scoped inputs, editable handoffs; [paper notes](docs/icm-paper-notes.md) |
 | Make the project reproducible | Python 3.11, uv lockfile, content hashes, saved requests/responses, review snapshots, and strict replay |
 | Support research across topics | Topic-independent live interfaces; architecture and urban-tree examples demonstrate the same workflow with synthetic data |
@@ -132,14 +134,16 @@ To replay your own completed run, use `research replay RUN_ID`. Use `research re
 
 ## Configure real research
 
-Create a Hugging Face token with inference permissions and obtain a SerpApi key. Confirm
-that the accounts have inference credits and search quota. Store them locally:
+Create a fine-grained Hugging Face token with **Make calls to Inference Providers**
+permission and obtain a SerpApi key. Confirm that the accounts have inference credits
+and search quota. Save them using hidden prompts in your own Terminal:
 
 ```sh
-cp -n .env.example .env
+uv run --no-editable python scripts/configure_keys.py
 ```
 
-Fill the two credential values, then let uv load the file for the command:
+The helper writes the ignored `.env` file with owner-only permissions and preserves
+model settings. Then let uv load the file for the command:
 
 ```sh
 uv run --env-file .env --no-editable research doctor
@@ -150,6 +154,9 @@ Add `--input /path/to/paper.pdf` for a local PDF or Markdown document. The docto
 presence only. A successful structured scope response verifies model/provider compatibility;
 a successful live search verifies SerpApi for that run. Inspect its manifest for the results.
 See [live setup](docs/live-setup.md) for account links, permissions, billing, and recovery.
+The current profile uses SDK provider `auto` with model `Qwen/Qwen3-32B:deepinfra`:
+the unified router handles the request, while the suffix pins DeepInfra. The first
+live Scope response succeeded after prepaid inference credits were added.
 
 `.env` and run data are excluded from Git. The application itself does not load `.env`;
 the `uv run --env-file .env` flag does. Never add real credentials to the repository.
