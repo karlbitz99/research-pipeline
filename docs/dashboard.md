@@ -35,15 +35,23 @@ Existing runs retain their saved settings.
 2. Inspect Scope's subquestions, queries, and selection criteria. Open **plan.json ·
    editable**, choose **Edit handoff**, and change the scoped question or a subquestion.
    Choose **Validate & save**. An invalid record is rejected and the original restored.
-3. Choose **Approve & continue**. Discover shows selected sources. Snippets remain
-   discovery metadata; the next stage fetches and extracts the source text.
+3. Choose **Approve & continue**. The review controls stay at the bottom of the window on
+   long handoffs. Discover shows each selected and reserve source with its search snippet.
+   Snippets remain discovery metadata; the next stage fetches and extracts the source text.
 4. Approve Discover, then inspect Read's **extracted text**. Paragraph/page markers
    identify passages. The fixture uses synthetic Markdown sources; a real PDF can be
    supplied through the CLI input option or **Add PDF or Markdown** at Read review.
    Read also displays `coverage.json`: usable count, distinct origins, failures, and omissions.
+   Each source shows how much text Evidence can use. **Very little text** marks sources under
+   1,500 characters and shows their opening words, so a cookie banner or catalogue page is
+   easy to spot. This is a warning only: coverage still counts any source with text as
+   usable. Demo sources are brief on purpose and are never marked.
 5. Approve Read. Evidence shows each claim, its kind, source ID, segment, exact excerpt,
    explanation, and remaining gaps. Open `evidence.json` to inspect the validated record.
-6. Approve Evidence. Read the draft, then approve it to reach Verify. Verify combines
+   **Quote found in source · claim not checked** means only that the quoted words appear in
+   the cited passage. Compare each claim with its quote yourself.
+6. Approve Evidence. The draft appears on its review page; select a marker such as `[E1]` to
+   compare that sentence with its evidence. Approve it to reach Verify. Verify combines
    deterministic citation checks and advisory semantic review. Approve Verify to finish.
 7. Completing Verify automatically opens the rendered **Report** tab. Opening an existing
    completed run does the same. Use **Read report** to return after inspecting a stage. Click an evidence citation, follow its source link, and compare
@@ -123,13 +131,16 @@ approved. **Review needed** means generated output is waiting for you. A queued 
 not yet produced a current handoff. Inaccessible/partial sources and unresolved gaps are
 shown in their saved records rather than hidden.
 
+Changing `#run=RUN_ID` in the address bar opens that run, after asking about unsaved edits.
+**Review activity** lists every approval with its generation and round.
+
 Opening an existing live run does not execute it. Approve, Retry, Rerun, and Start are
 explicit actions. The previously verified live run can still require more requests to
 reach a report; a successful Scope response alone is not end-to-end live validation.
 
 ## Correct a quotation failure
 
-Evidence shows how many records pass source/segment/exact-excerpt checks. A failing card
+Evidence shows how many quotes were found in their cited source segment. A failing card
 shows the cited source segment alongside the proposed quote. Inspect the source, choose
 **Edit evidence handoff**, correct the quote or remove unsupported evidence and record the
 gap, then **Validate & save**. Approval stays disabled while citation errors exist. Exact

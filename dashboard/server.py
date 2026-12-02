@@ -76,6 +76,8 @@ SAFE_ROOT_FILES = {"brief.json", "manifest.json", "report.md", "report.reviewed.
 REVISION_INPUTS = ("report.md", "04_evidence/evidence.json", "03_read/documents.json",
                    "03_read/sources.json", "06_verify/audit.json")
 SAFE_FOLDERS = {*STAGES, "recordings", "factory", "reviews"}
+SHORT_SOURCE_CHARS = 1500
+COVERAGE = "03_read/coverage.json"  # Holds the reviewer's coverage decision, not an edit.
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
 
 
@@ -660,9 +662,9 @@ class Dashboard:
             relative = str(path.relative_to(run))
             try:
                 allowed = self.artifact_path(run, relative)
-            except (RequestError, PipelineError):
-                continue
-            stat = allowed.stat()
+                stat = allowed.stat()
+            except (RequestError, PipelineError, OSError):
+                continue  # A rerun can archive files while they are being listed.
             output.append({"path": relative, "size": stat.st_size, "modified": stat.st_mtime})
         return output
 
@@ -852,8 +854,45 @@ class Dashboard:
                 "note": "Explicit restoration for review; new candidate output archived, new sources retained, no external calls or approval.",
             })
 
+    def source_text(self, run: Path, authored: bool) -> dict[str, dict]:
+        """Measure saved text so a reviewer can spot cookie banners and catalogue stubs.
+
+        This only warns. Coverage still counts any source with text as usable.
+        """
+        path = run / "03_read/documents.json"
+        if not path.is_file():
+            return {}
+        try:
+            documents = read_json(path).get("documents", [])
+        except PipelineError:
+            return {}
+        output = {}
+        for document in documents:
+            text = " ".join(segment["text"] for segment in document["segments"])
+            # Demo fixtures are deliberately brief, so length says nothing about them.
+            short = bool(text) and not authored and len(text) < SHORT_SOURCE_CHARS
+            output[document["source"]["id"]] = {
+                "characters": len(text), "segments": len(document["segments"]), "short": short,
+                "opening": text[:240] if short else "",
+            }
+        return output
+
+    def draft(self, run: Path) -> dict | None:
+        try:
+            content = self.artifact_path(run, "05_draft/draft.md").read_text(errors="replace")
+        except (RequestError, PipelineError, OSError):
+            return None
+        if len(content) > 200000:
+            return None
+        return {"content": content, "traceability": self.report_traceability(run, content)}
+
     def detail(self, run_id: str) -> dict:
         run = self.locate(run_id)
+        # Read jobs before the manifest. In the other order, a task that finishes in
+        # between leaves a "running" manifest with no task, which looks like a crash.
+        with self.lock:
+            relevant_jobs = [self.public_job(job) for job in self.jobs.values()
+                             if run_id in {job["run_id"], job["target_run_id"]}]
         manifest = self.manifest(run_id)
         guarded = not is_legacy(run)
         files = self.files(run)
@@ -876,10 +915,17 @@ class Dashboard:
             if manifest.status == "complete" and has_output:
                 status = "complete"
             stage_files = [file for file in files if file["path"].startswith(stage + "/")]
-            edited = bool(review and review.before_hashes != review.after_hashes)
-            if manifest.pending_stage == stage:
-                edited = any((run / relative).exists() and digest((run / relative).read_bytes()) != hash_
+            # Queued and running stages have no current handoff to edit: their last review
+            # belongs to an earlier round, and initial_hashes to the previous stage.
+            edited = False
+            if status in {"review", "failed"}:
+                edited = any(relative.startswith(stage + "/") and relative != COVERAGE
+                             and (run / relative).exists()
+                             and digest((run / relative).read_bytes()) != hash_
                              for relative, hash_ in manifest.initial_hashes.items())
+            elif status == "complete" and review:
+                edited = any(review.before_hashes.get(relative) != review.after_hashes.get(relative)
+                             for relative in {*review.before_hashes, *review.after_hashes} - {COVERAGE})
             stages.append({"id": stage, "label": label, "caption": caption, "description": description,
                            "kind": kind, "status": status, "edited": edited,
                            "files": stage_files, "handoffs": canonical_paths})
@@ -893,9 +939,6 @@ class Dashboard:
                     summary[name] = read_json(run / relative)
                 except PipelineError:
                     summary[name] = {"preview_error": "This handoff needs valid JSON."}
-        with self.lock:
-            relevant_jobs = [self.public_job(job) for job in self.jobs.values()
-                             if run_id in {job["run_id"], job["target_run_id"]}]
         planned = summary.get("plan", {}).get("queries", [])
         inventory = summary.get("inventory", {})
         executed = inventory.get("queries", [])
@@ -907,10 +950,8 @@ class Dashboard:
         }
         catalog = summary.get("sources", summary.get("inventory", {}))
         sources = catalog.get("sources", [])
-        usable_ids = set()
-        documents = run / "03_read/documents.json"
-        if documents.exists():
-            usable_ids = {doc["source"]["id"] for doc in read_json(documents).get("documents", []) if doc["segments"]}
+        source_text = self.source_text(run, bool(manifest.fixture))
+        usable_ids = {source_id for source_id, text in source_text.items() if text["segments"]}
         target = manifest.settings.limits.target_sources
         if not guarded:
             target = min(3, manifest.settings.limits.sources)
@@ -919,6 +960,7 @@ class Dashboard:
         counts = {"selected": len(sources), "usable": len(usable_ids), "target": target,
                   "unavailable": sum(s.get("status") in {"failed", "unavailable", "temporary_error", "unsupported"} for s in sources),
                   "access_denied": sum(s.get("http_status") == 403 or "HTTP 403" in s.get("note", "") for s in sources),
+                  "short": sum(text["short"] for text in source_text.values()),
                   "reserves": len(catalog.get("candidates", []))}
         limits = manifest.settings.limits
         can_recover = (guarded and manifest.status == "awaiting_review" and manifest.pending_stage == "03_read"
@@ -935,6 +977,7 @@ class Dashboard:
                   "evidence_validation": self.evidence_validation(run),
                   "can_reopen_evidence": self.can_reopen_evidence(run, manifest),
                   "reviewed_evidence": self.reviewed_evidence(run, manifest),
+                  "source_text": source_text, "draft": self.draft(run) if "05_draft/draft.md" in paths else None,
                   "guardrails": guarded, "source_counts": counts, "can_find_more": bool(can_recover)}
         result["revision"] = digest(canonical(result))
         return scrub(result)

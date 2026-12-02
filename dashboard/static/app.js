@@ -54,6 +54,20 @@ function externalLink(text, value) {
   const href = safeHref(value);
   return href ? el("a", {href, target: "_blank", rel: "noopener noreferrer"}, text) : el("span", {}, text);
 }
+const hostOf = (value) => { const href = safeHref(value); return href ? new URL(href).hostname.replace(/^www\./, "") : ""; };
+// People recognise a title and a site, not a hash. IDs stay available as secondary text.
+function sourceName(id) {
+  const summary = current?.summary || {};
+  const source = [...(summary.sources?.sources || []), ...(summary.inventory?.sources || [])].find(item => item.id === id);
+  return source ? [source.title, hostOf(source.location)].filter(Boolean).join(" · ") : id;
+}
+function fileLabel(path) {
+  const name = path.split("/").slice(1).join("/"), id = /^texts\/(S[0-9a-f]+)\.md$/.exec(name)?.[1];
+  return id && sourceName(id) !== id ? `Text: ${sourceName(id)}` : name;
+}
+function quoteSummary(validation) {
+  return `${validation.valid} of ${validation.total} quotes found in their source`;
+}
 function navigateAway() {
   return !dirty || window.confirm("Discard the unsaved changes to this handoff?");
 }
@@ -194,7 +208,7 @@ function renderRun() {
     (manifest.error || (failedJob && !runningJob && manifest.status !== "complete")) && el("div", {class: "notice red run-error", role: "alert"}, data.diagnostic?.message || manifest.error || failedJob.error),
     pipeline(data.stages), el("p", {class: "pipeline-note"}, `${completeCount} of 6 stages approved · ${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
     el("div", {class: "stats"}, ...[
-      ["Readable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable`], ["Evidence records", evidenceCount, data.evidence_validation ? `${data.evidence_validation.valid} of ${data.evidence_validation.total} pass citation checks` : "awaiting citation checks"],
+      ["Readable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable${counts.short ? ` · ${counts.short} very short` : ""}`], ["Evidence records", evidenceCount, data.evidence_validation ? quoteSummary(data.evidence_validation) : "awaiting quote checks"],
       [manifest.mode === "replay" ? "Saved responses reused" : "Model requests", manifest.mode === "replay" ? manifest.usage.cache_hits : manifest.usage.model_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.model_requests} max` : "no paid inference"],
       ["Search requests", manifest.usage.search_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.search_requests} max` : manifest.mode === "replay" ? "no live searches" : "fixture responses"],
       ["Download attempts", manifest.usage.fetch_requests, data.guardrails ? `of ${manifest.settings.limits.fetch_requests} max` : "original source policy"]
@@ -262,11 +276,17 @@ function controls(data, runningJob) {
   if (!runningJob && stage.status !== "queued" && manifest.mode !== "replay") row.append(button(`Rerun ${stage.label}`, () => confirmRerun(stage), "button small", busy || dirty));
   return el("div", {class: "review-controls"}, el("p", {}, message), row);
 }
+function reviewChange(review) {
+  const {before_hashes: before, after_hashes: after} = review;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(path => before[path] !== after[path]);
+  if (!changed.length) return "";
+  return changed.every(path => path === "03_read/coverage.json") ? " · coverage decision saved" : " · edited";
+}
 function activity(data) {
-  const reviews = data.manifest.reviews.slice(-6).reverse();
+  const reviews = [...data.manifest.reviews].reverse();
   const events = el("div", {}, ...reviews.map(review => el("div", {class: "activity-item"},
-    el("strong", {}, `${stageLabel(review.stage)} ${review.inherited_from ? "inherited" : "approved"}${JSON.stringify(review.before_hashes) !== JSON.stringify(review.after_hashes) ? " · edited" : ""}`),
-    el("small", {}, `${date(review.approved_at)} · ${time(review.approved_at)} · round ${review.round}`))),
+    el("strong", {}, `${stageLabel(review.stage)} ${review.inherited_from ? "inherited" : "approved"}${reviewChange(review)}`),
+    el("small", {}, `${date(review.approved_at)} · ${time(review.approved_at)} · generation ${review.generation}, round ${review.round}`))),
     el("div", {class: "activity-item"}, el("strong", {}, "Research created"), el("small", {}, `${date(data.manifest.started_at)} · ${time(data.manifest.started_at)}`)));
   return el("aside", {class: "card activity", "aria-label": "Run activity"}, el("h3", {}, "Review activity"), events,
     el("div", {class: "run-info"}, el("div", {}, el("strong", {}, "Audience"), el("br"), data.brief.audience),
@@ -315,8 +335,14 @@ function renderPanel() {
           `Saved discovery note: some queries were omitted by this run’s search cap. ${budget.omitted_queries.length ? `${budget.omitted_queries.length} of ${budget.planned_queries.length} planned initial queries were skipped. ` : ""}This run has used ${budget.used} of ${budget.limit} allowed search requests. These are local run limits; your SerpApi account quota is separate. Viewing this note makes no new searches. Raise the cap and rerun Discover to revisit omitted queries.` : note);
         contents.push(el("div", {class: "notice amber"}, ...notes.map(note => el("p", {}, note))));
       }
-      contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(source.id), pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber")),
-        el("h3", {}, source.title), externalLink(source.location, source.location), source.note && el("p", {class: "muted"}, source.note),
+      if (stageIndex === 2 && current.source_counts.short) contents.push(el("div", {class: "notice amber"},
+        el("strong", {}, `${current.source_counts.short} of ${current.source_counts.usable} usable sources ${current.source_counts.short === 1 ? "has" : "have"} very little text`),
+        el("p", {}, "A cookie banner, login wall, or catalogue page still counts as usable. Check the marked sources below before you approve.")));
+      contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
+        stageIndex === 2 && current.source_text[source.id]?.short && pill("Very little text", "amber"), el("span", {class: "muted mono"}, source.id)),
+        el("h3", {}, source.title), externalLink(source.location, source.location),
+        stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.note),
+        stageIndex === 2 && extractedText(current.source_text[source.id]),
         stageIndex === 2 && current.files.some(file => file.path === `03_read/texts/${source.id}.md`) && button("Inspect extracted text →", () => {
           const file = current.files.find(file => file.path.startsWith("03_read/texts/") && file.path.includes(source.id));
           if (file) loadArtifact(file.path); else toast("No extracted text is available for this source.");
@@ -324,7 +350,7 @@ function renderPanel() {
       if (stageIndex === 1) {
         contents.push(el("div", {class: "notice"}, "Search snippets are discovery metadata. Evidence is extracted only after source pages have been read."));
         if (inventory.candidates?.length) contents.push(el("h3", {}, `${inventory.candidates.length} reserve candidates`), el("p", {class: "muted"}, "Read tries these in order when coverage is insufficient, within the download and source caps. Ranking is a heuristic for review."),
-          ...inventory.candidates.map(source => el("article", {class: "source-card"}, el("h3", {}, source.title), externalLink(source.location, source.location), el("p", {class: "muted"}, source.rank_reason))));
+          ...inventory.candidates.map(source => el("article", {class: "source-card"}, el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, source.rank_reason))));
       }
       if (inventory.replacements?.length) contents.push(el("h3", {}, "Replacement history"), el("ul", {}, inventory.replacements.map(change => el("li", {}, `${change.source_id || "Coverage"} → ${change.replacement_id}: ${change.reason}`))));
     }
@@ -339,14 +365,15 @@ function renderPanel() {
       button("Inspect approved Evidence", () => loadArtifact(reviewed.path), "button small", busy || dirty),
       reviewed.can_restore && reviewed.retained < reviewed.count && button("Restore approved records", confirmRestoreEvidence, "button small", busy || dirty)));
     if (validation) contents.push(el("div", {class: `notice ${validation.issues.length ? "red" : ""}`},
-      el("strong", {}, `${validation.valid} of ${validation.total} evidence records pass citation checks`),
-      el("p", {}, "Exact matching checks source IDs, segment IDs, and quoted text. It does not establish that the claim follows from the passage."),
+      el("strong", {}, quoteSummary(validation)),
+      el("p", {}, `This only checks that the quoted words appear in the cited passage.${current.manifest.report_format === "structured-v1" ? " The program copies each quote from the source, so it matches even when the model chose the wrong passage." : ""} Read each claim against its quote before approving.`),
       ...validation.issues.map(issue => el("p", {}, issue))));
     contents.push(...summary.evidence.items.map(item => {
       const check = validation?.items.find(record => record.id === item.id);
       return el("article", {class: "evidence-card", id: item.id},
-        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), check && pill(check.valid ? "Exact quote verified" : "Citation correction required", check.valid ? "teal" : "red"), el("span", {class: "muted mono"}, `${item.source_id} · ${item.segment_id}`)),
-        el("h3", {}, item.claim), el("blockquote", {}, item.excerpt), item.explanation && el("p", {class: "muted"}, item.explanation),
+        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
+        el("h3", {}, item.claim), el("blockquote", {}, item.excerpt),
+        el("p", {class: "muted"}, `From ${sourceName(item.source_id)} `, el("span", {class: "mono"}, `(${item.source_id}, ${item.segment_id})`)), item.explanation && el("p", {class: "muted"}, item.explanation),
         check?.valid === false && el("div", {class: "notice amber"},
           el("strong", {}, "Compare with the cited source segment"),
           el("p", {}, check.segment_text || "The cited source or segment is missing. Choose an existing source/segment or remove this item."),
@@ -364,14 +391,23 @@ function renderPanel() {
       ...audit.semantic_review.issues.map(issue => el("div", {class: `notice ${issue.severity === "error" ? "red" : "amber"}`}, issue.description)),
       el("h3", {}, "Limits of this report"), el("ul", {}, audit.limitations.map(text => el("li", {}, text))));
   } else if (stageIndex === 4 && stage.files.some(file => file.path.endsWith("draft.md"))) {
-    contents.push(el("div", {class: "notice"}, "The draft uses evidence markers such as [E1]. Verify checks those markers and their supporting excerpts before the final linked export."),
-      button("Read the draft →", () => loadArtifact("05_draft/draft.md"), "button"));
+    contents.push(el("div", {class: "notice"}, "Select a marker such as [E1] to compare that sentence with its evidence. Verify checks that every marker exists; judging whether the evidence supports the sentence is up to you."),
+      current.draft ? markdown(current.draft.content, {path: "05_draft/draft.md", traceability: current.draft.traceability}) :
+        button("Read the draft →", () => loadArtifact("05_draft/draft.md"), "button"));
   }
   if (!contents.length) contents.push(el("div", {class: "empty"}, el("span", {class: "status-spinner"}), el("p", {}, "This stage is preparing its handoff. Saved artifacts will appear as work finishes.")));
   if (stage.status !== "queued") contents.push(el("h3", {}, "Authoritative handoff"), el("div", {class: "file-list"}, ...stage.handoffs.filter(path => current.files.some(file => file.path === path)).map(path =>
     button(path.split("/").at(-1) + (current.editable.includes(path) ? " · editable" : ""), () => loadArtifact(path), "file-button"))));
   contents.push(el("div", {class: "context-label"}, "◇", "ICM contract: ", el("code", {}, `stages/${stage.id}/CONTEXT.md`)));
   panel.replaceChildren(...contents);
+}
+function snippet(source) {
+  return source.snippet && el("p", {}, el("span", {class: "muted"}, "Search snippet: "), source.snippet);
+}
+function extractedText(text) {
+  if (!text?.segments) return null;
+  return [el("p", {class: "muted"}, `${text.characters.toLocaleString()} characters available to Evidence`),
+    text.short && el("blockquote", {class: "source-opening"}, text.opening, text.characters > text.opening.length && "…")];
 }
 function sourceLabel(source) {
   if (source.http_status === 403 || /HTTP 403/.test(source.note || "")) return "Access denied (403)";
@@ -398,15 +434,15 @@ function readingView() {
     content: artifact?.presentation?.content || artifact?.content, raw: artifact?.content, path: artifact?.path,
     note: artifact?.presentation?.note, traceability: artifact?.presentation?.traceability || artifact?.traceability};
 }
-function openCitation(id) {
-  const item = readingView().traceability?.items.find(record => record.id === id);
-  if (!item) return toast("This report citation has no saved evidence record.", true);
+function openCitation(id, traceability = readingView().traceability) {
+  const item = traceability?.items.find(record => record.id === id);
+  if (!item) return toast("This citation has no saved evidence record.", true);
   const dialog = $("#citation-inspector"), source = item.source;
   dialog.replaceChildren(el("div", {class: "dialog-heading"}, el("span", {class: "eyebrow"}, "Claim → excerpt → source"),
     button("Close", () => dialog.close(), "button small")),
     el("h2", {id: "citation-title"}, `Evidence ${id}`),
     el("p", {}, item.claim || "Missing evidence record"),
-    el("div", {class: "pills"}, pill(item.kind || "unknown"), pill(item.valid ? "Exact excerpt matched" : "Citation needs review", item.valid ? "teal" : "red")),
+    el("div", {class: "pills"}, pill(item.kind || "unknown"), pill(item.valid ? "Quote found in source · claim not checked" : "Citation needs review", item.valid ? "" : "red")),
     el("h3", {}, "Supporting excerpt"), el("blockquote", {class: "citation-excerpt"}, item.excerpt || "No excerpt available."),
     el("h3", {}, "Source and location"), source ? el("div", {}, externalLink(source.title, source.location),
       el("p", {class: "mono"}, source.id), el("p", {}, item.location),
@@ -415,7 +451,7 @@ function openCitation(id) {
     el("p", {class: "notice"}, "A matching excerpt establishes a link to saved source text. It does not prove the claim follows from it or that the source is accurate."),
     ...item.issues.map(issue => el("p", {class: "notice red"}, issue)),
     source?.content_sha256 && el("details", {}, el("summary", {}, "Provenance details"), el("p", {class: "mono"}, `Downloaded content SHA-256: ${source.content_sha256}`)),
-    el("div", {class: "action-row"}, button("Back to report", () => dialog.close(), "button primary"),
+    el("div", {class: "action-row"}, button("Back to reading", () => dialog.close(), "button primary"),
       item.source_path && button("Inspect saved passage", async () => { dialog.close(); await loadArtifact(item.source_path); document.getElementById(item.segment_id)?.scrollIntoView({block: "center"}); }, "button"),
       button("Inspect evidence record", async () => { dialog.close(); await loadArtifact("04_evidence/evidence.md"); document.getElementById(id.toLowerCase())?.scrollIntoView({block: "center"}); }, "button")));
   dialog.showModal();
@@ -423,7 +459,7 @@ function openCitation(id) {
 function reportGuide(trace) {
   const labels = [["main_claim", "Main claim", "main-claim"], ["supporting_analysis", "Supporting paragraphs", "supporting-analysis"], ["conclusion", "Conclusion", "conclusion"], ["references", "References", "references"]];
   return el("div", {class: "report-guide"}, el("strong", {}, "Read the argument, inspect the evidence"),
-    el("p", {}, `${trace.sources.length} cited sources · ${trace.items.length} evidence records · ${trace.items.filter(item => item.valid).length} exact excerpts matched`),
+    el("p", {}, `${trace.sources.length} cited sources · ${trace.items.length} evidence records · ${trace.items.filter(item => item.valid).length} quotes found in their source`),
     el("div", {class: "action-row"}, ...labels.map(([key, label, anchor]) => button(label + (trace.structure[key] ? "" : " · not identified"), () => {
       const heading = document.getElementById(anchor) || document.getElementById(key === "supporting_analysis" ? "findings" : key === "conclusion" ? "conclusions" : key === "references" ? "sources-cited" : "thesis");
       heading?.scrollIntoView({block: "start", behavior: "smooth"});
@@ -439,7 +475,10 @@ function reportSources(trace) {
 }
 function renderArtifact(panel) {
   const files = tab === "report" ? [] : current.files.filter(file => file.path.startsWith(current.stages[stageIndex].id + "/"));
-  const nodes = [el("div", {class: "file-list"}, ...files.map(file => button(file.path.split("/").slice(1).join("/"), () => loadArtifact(file.path), `file-button${artifact?.path === file.path ? " active" : ""}`)))];
+  const nodes = [el("div", {class: "file-list"}, ...files.map(file => {
+    const chip = button(fileLabel(file.path), () => loadArtifact(file.path), `file-button${artifact?.path === file.path ? " active" : ""}`);
+    chip.title = file.path; return chip;
+  }))];
   if (!artifact) {
     nodes.push(el("div", {class: "empty"}, el("p", {}, files.length ? "Choose a handoff or supporting artifact above." : tab === "report" ? "Loading report…" : "No artifacts have been saved for this stage yet.")));
     panel.replaceChildren(...nodes); return;
@@ -597,9 +636,9 @@ async function runAction(action, stage, options = {}) {
   finally { busy = false; if (current && !editing) renderRun(); }
 }
 // Small, inert Markdown renderer. HTML is displayed as text; images are never fetched.
-function inline(text) {
+function inline(text, view = readingView()) {
   const container = el("span");
-  const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`/g;
+  const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\[(E[1-9]\d*)\]/g;
   let previous = 0, match;
   while ((match = regex.exec(text))) {
     container.append(document.createTextNode(text.slice(previous, match.index)));
@@ -609,13 +648,13 @@ function inline(text) {
       else {
         let relative, fragment;
         try {
-          const resolved = new URL(match[2], `http://artifact.local/${readingView().path || "report.md"}`);
+          const resolved = new URL(match[2], `http://artifact.local/${view.path || "report.md"}`);
           relative = resolved.origin === "http://artifact.local" ? decodeURIComponent(resolved.pathname.slice(1)) : "";
           fragment = decodeURIComponent(resolved.hash.slice(1));
         } catch { relative = ""; }
         if (artifact?.path === "report.md" && relative === "04_evidence/evidence.md" && /^e[1-9]\d*$/i.test(fragment)) {
           container.append(button(match[1], () => openCitation(fragment.toUpperCase()), "artifact-link"));
-        } else if (relative === readingView().path && fragment) {
+        } else if (relative === view.path && fragment) {
           container.append(button(match[1], () => document.getElementById(fragment)?.scrollIntoView({block: "center"}), "artifact-link"));
         } else if (relative === "report.md" && artifact?.revision && reportVersion === "revised") {
           container.append(button(match[1], () => { reportVersion = "original"; markdownView = "rendered"; renderRun(); }, "artifact-link"));
@@ -625,12 +664,15 @@ function inline(text) {
         }, "artifact-link"));
         else container.append(document.createTextNode(match[1]));
       }
+    } else if (match[5]) { // Draft markers become links only in the exported report.
+      const id = match[5], known = view.path === "05_draft/draft.md" && view.traceability?.items.some(item => item.id === id);
+      container.append(known ? button(match[0], () => openCitation(id, view.traceability), "artifact-link") : document.createTextNode(match[0]));
     } else container.append(el(match[3] ? "strong" : "code", {}, match[3] || match[4]));
     previous = regex.lastIndex;
   }
   container.append(document.createTextNode(text.slice(previous))); return container;
 }
-function markdown(text) {
+function markdown(text, view = readingView()) {
   const root = el("div", {class: "markdown"}), lines = text.split("\n"); let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -640,17 +682,17 @@ function markdown(text) {
     if (segment) { root.append(el("div", {id: segment[1], class: "source-marker"}, `Normalized segment ${segment[1]}`)); i++; continue; }
     if (line.startsWith("```")) { const code = []; i++; while (i < lines.length && !lines[i].startsWith("```")) code.push(lines[i++]); i++; root.append(el("pre", {}, code.join("\n"))); continue; }
     const heading = /^(#{1,6}) (.+)/.exec(line);
-    if (heading) { root.append(el(`h${heading[1].length}`, {id: heading[2].toLowerCase().replace(/[^\w -]/g, "").replace(/ /g, "-")}, inline(heading[2]))); i++; continue; }
+    if (heading) { root.append(el(`h${heading[1].length}`, {id: heading[2].toLowerCase().replace(/[^\w -]/g, "").replace(/ /g, "-")}, inline(heading[2], view))); i++; continue; }
     if (/^\|/.test(line) && i + 1 < lines.length && /^\|[\s:|\-]+\|?$/.test(lines[i + 1])) {
       const table = el("table"), cells = value => value.replace(/^\||\|$/g, "").split("|");
-      table.append(el("thead", {}, el("tr", {}, cells(line).map(cell => el("th", {}, inline(cell.trim())))))); i += 2;
-      const body = el("tbody"); while (i < lines.length && /^\|/.test(lines[i])) body.append(el("tr", {}, cells(lines[i++]).map(cell => el("td", {}, inline(cell.trim()))))); table.append(body); root.append(table); continue;
+      table.append(el("thead", {}, el("tr", {}, cells(line).map(cell => el("th", {}, inline(cell.trim(), view)))))); i += 2;
+      const body = el("tbody"); while (i < lines.length && /^\|/.test(lines[i])) body.append(el("tr", {}, cells(lines[i++]).map(cell => el("td", {}, inline(cell.trim(), view))))); table.append(body); root.append(table); continue;
     }
-    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) list.append(el("li", {}, inline(lines[i++].replace(/^[-*] |^\d+\. /, "")))); root.append(list); continue; }
-    if (line.startsWith("> ")) { root.append(el("blockquote", {}, inline(line.slice(2)))); i++; continue; }
+    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) list.append(el("li", {}, inline(lines[i++].replace(/^[-*] |^\d+\. /, ""), view))); root.append(list); continue; }
+    if (line.startsWith("> ")) { root.append(el("blockquote", {}, inline(line.slice(2), view))); i++; continue; }
     if (/^---+$/.test(line)) { root.append(el("hr")); i++; continue; }
     const paragraph = [line]; i++; while (i < lines.length && lines[i].trim() && !/^(#|```|\||> |[-*] |\d+\. )/.test(lines[i])) paragraph.push(lines[i++]);
-    root.append(el("p", {}, inline(paragraph.join(" "))));
+    root.append(el("p", {}, inline(paragraph.join(" "), view)));
   }
   return root;
 }
@@ -699,6 +741,17 @@ $("#run-filter").addEventListener("input", renderRuns);
 $("#guide-button").addEventListener("click", () => $("#guide").showModal());
 $("#close-guide").addEventListener("click", () => $("#guide").close());
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
-const initial = /^#run=(.+)$/.exec(location.hash);
-refresh().then(() => { if (initial) chooseRun(decodeURIComponent(initial[1])); });
+function hashRun() {
+  const match = /^#run=(.+)$/.exec(location.hash);
+  try { return match ? decodeURIComponent(match[1]) : null; } catch { return null; }
+}
+window.addEventListener("hashchange", () => {
+  const id = hashRun();
+  if (id === selected || !id && location.hash !== "#new") return;
+  if (!navigateAway()) { history.replaceState(null, "", selected ? `#run=${encodeURIComponent(selected)}` : "#new"); return; }
+  dirty = false; // The discard was just confirmed; do not ask again.
+  if (id) chooseRun(id); else showNew();
+});
+const initial = hashRun();
+refresh().then(() => { if (initial) chooseRun(initial); });
 setInterval(() => refresh(), 1800);

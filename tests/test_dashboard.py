@@ -629,6 +629,7 @@ def test_dashboard_requires_explicit_coverage_reason_before_evidence(dashboard):
                           expected_coverage=data["summary"]["coverage"]["assessment_signature"]))
     assert wait_job(dashboard, result["job"])["status"] == "finished"
     assert dashboard.manifest(run_id).pending_stage == "04_evidence"
+    assert not dashboard.detail(run_id)["stages"][2]["edited"]  # A decision is not an edit.
 
 
 def test_dashboard_zero_coverage_cannot_be_approved(dashboard):
@@ -798,3 +799,106 @@ def test_bad_draft_is_rejected_before_resuming_and_remains_editable(dashboard):
     assert dashboard.manifest(run_id).status == "awaiting_review"
     assert "05_draft/draft.md" in dashboard.detail(run_id)["editable"]
     assert dashboard.manifest(run_id).usage.model_dump() == before
+
+
+def edit_json(app, run_id, path, change):
+    artifact = app.artifact(run_id, path)
+    data = json.loads(artifact["content"])
+    change(data)
+    app.edit(run_id, server.EditArtifact(path=path, content=json.dumps(data),
+                                         expected_sha256=artifact["sha256"]))
+
+
+def test_running_stage_is_not_labelled_edited_by_the_previous_handoff(dashboard):
+    run_id = start(dashboard)
+    edit_json(dashboard, run_id, "01_scope/plan.json",
+              lambda plan: plan.update(question="My reviewed research question"))
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    # The state a poll sees while Discover works: initial hashes still describe Scope.
+    path = dashboard.locate(run_id) / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["status"] = "running"
+    manifest["initial_hashes"] = manifest["reviews"][-1]["before_hashes"]
+    write_json(path, manifest)
+    stages = dashboard.detail(run_id)["stages"]
+    assert [stage["edited"] for stage in stages] == [True, False, False, False, False, False]
+    assert stages[1]["status"] == "running"
+
+
+def test_queued_stage_is_not_labelled_edited_by_an_earlier_generation(dashboard):
+    run_id = start(dashboard)
+    while dashboard.manifest(run_id).pending_stage != "04_evidence":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    edit_json(dashboard, run_id, "04_evidence/evidence.json",
+              lambda evidence: evidence["gaps"].append("A gap added by the reviewer."))
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    assert dashboard.detail(run_id)["stages"][3]["edited"]
+    assert action(dashboard, run_id, "rerun", stage="02_discover")["status"] == "finished"
+    evidence = dashboard.detail(run_id)["stages"][3]
+    assert evidence["status"] == "queued" and not evidence["edited"]
+
+
+def test_detail_never_shows_a_running_run_without_its_finishing_task(dashboard, monkeypatch):
+    run_id = start(dashboard)
+    path = dashboard.locate(run_id) / "manifest.json"
+    manifest = json.loads(path.read_text())
+    write_json(path, manifest | {"status": "running"})
+    job = next(iter(dashboard.jobs.values()))
+    job["status"] = "running"
+    read_manifest = dashboard.manifest
+
+    def finish_after_read(requested):
+        result = read_manifest(requested)
+        job["status"] = "finished"
+        return result
+
+    monkeypatch.setattr(dashboard, "manifest", finish_after_read)
+    data = dashboard.detail(run_id)
+    assert data["manifest"]["status"] == "running"
+    assert data["jobs"][-1]["status"] == "running"
+
+
+def test_file_listing_survives_a_rerun_archiving_files(dashboard, monkeypatch):
+    run_id = start(dashboard)
+    run = dashboard.locate(run_id)
+    resolve = dashboard.artifact_path
+
+    def archived_meanwhile(root, relative):
+        path = resolve(root, relative)
+        return run / "archived-meanwhile.json" if relative == "01_scope/plan.json" else path
+
+    monkeypatch.setattr(dashboard, "artifact_path", archived_meanwhile)
+    paths = {file["path"] for file in dashboard.files(run)}
+    assert "01_scope/plan.json" not in paths and "brief.json" in paths
+
+
+def test_short_source_text_is_flagged_without_blocking_review(dashboard):
+    run_id = start(dashboard)
+    while dashboard.manifest(run_id).pending_stage != "03_read":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    data = dashboard.detail(run_id)
+    assert data["source_counts"]["short"] == 0  # Authored fixtures are brief on purpose.
+    run = dashboard.locate(run_id)
+    banner = "Skip to main content. This site uses cookies."
+    documents = json.loads((run / "03_read/documents.json").read_text())
+    first, second = documents["documents"][:2]
+    first["segments"] = [first["segments"][0] | {"text": banner}]
+    second["segments"] = [second["segments"][0] | {"text": "Long source text. " * 100}]
+    write_json(run / "03_read/documents.json", documents)
+    text = dashboard.source_text(run, authored=False)
+    assert text[first["source"]["id"]] == {
+        "characters": len(banner), "segments": 1, "short": True, "opening": banner}
+    assert not text[second["source"]["id"]]["short"]
+    assert not any(item["short"] for item in dashboard.source_text(run, authored=True).values())
+
+
+def test_draft_and_its_citations_are_available_at_the_draft_gate(dashboard):
+    run_id = start(dashboard)
+    assert dashboard.detail(run_id)["draft"] is None
+    while dashboard.manifest(run_id).pending_stage != "05_draft":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    draft = dashboard.detail(run_id)["draft"]
+    assert draft["content"] == dashboard.artifact(run_id, "05_draft/draft.md")["content"]
+    assert draft["traceability"]["issues"] == []
+    item = draft["traceability"]["items"][0]
+    assert item["claim"] and item["excerpt"] in item["segment_text"] and item["source"]["title"]
