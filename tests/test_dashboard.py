@@ -281,6 +281,33 @@ def test_failed_evidence_review_reopens_without_generation_and_replays_edits(das
     assert dashboard.manifest(result["target_run_id"]).usage.external_requests == 0
 
 
+@pytest.mark.parametrize("version", ["v2", "v3"])
+def test_reopening_evidence_keeps_an_older_run_loadable(dashboard, version):
+    import importlib
+
+    from research_pipeline.compat import legacy_module
+    models = importlib.import_module(f"research_pipeline.legacy.{version}.models")
+    question = json.loads((dashboard.root / "fixtures/architecture.json").read_text())["question"]
+    run = legacy_module(version).make_run(
+        dashboard.root, models.ResearchBrief(question=question), "demo", models.Settings(),
+        fixture="architecture")
+    server.Runtime(dashboard.root, run).execute()
+    for _ in range(3):
+        assert action(dashboard, run.name, "approve")["status"] == "finished"
+    original = (run / "04_evidence/evidence.json").read_text()
+    evidence = json.loads(original)
+    evidence["items"][0]["excerpt"] = "An invented quote"
+    write_json(run / "04_evidence/evidence.json", evidence)
+    with pytest.raises(PipelineError, match="excerpt does not match"):
+        server.Runtime(dashboard.root, run).execute(resume=True)
+    keys = set(json.loads((run / "manifest.json").read_text()))
+    assert action(dashboard, run.name, "reopen_evidence")["status"] == "finished"
+    assert set(json.loads((run / "manifest.json").read_text())) == keys
+    (run / "04_evidence/evidence.json").write_text(original)
+    while dashboard.manifest(run.name).status != "complete":
+        assert action(dashboard, run.name, "approve")["status"] == "finished"
+
+
 def test_failed_evidence_generation_cannot_reopen_as_a_review(dashboard, monkeypatch):
     run_id = start(dashboard)
     for _ in range(2):
@@ -881,15 +908,32 @@ def test_short_source_text_is_flagged_without_blocking_review(dashboard):
     run = dashboard.locate(run_id)
     banner = "Skip to main content. This site uses cookies."
     documents = json.loads((run / "03_read/documents.json").read_text())
+    for document in documents["documents"]:
+        del document["source"]["quality"]  # Runs made before quality was measured.
     first, second = documents["documents"][:2]
     first["segments"] = [first["segments"][0] | {"text": banner}]
     second["segments"] = [second["segments"][0] | {"text": "Long source text. " * 100}]
     write_json(run / "03_read/documents.json", documents)
     text = dashboard.source_text(run, authored=False)
     assert text[first["source"]["id"]] == {
-        "characters": len(banner), "segments": 1, "short": True, "opening": banner}
+        "characters": len(banner), "short": True, "opening": banner, "usable": True,
+        "selected": [first["segments"][0]["id"]], "pinned": []}
     assert not text[second["source"]["id"]]["short"]
     assert not any(item["short"] for item in dashboard.source_text(run, authored=True).values())
+
+
+def test_thin_sources_are_shown_as_not_counted_in_newer_runs(dashboard):
+    run_id = start(dashboard)
+    while dashboard.manifest(run_id).pending_stage != "03_read":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    run = dashboard.locate(run_id)
+    documents = json.loads((run / "03_read/documents.json").read_text())
+    for document in documents["documents"]:
+        document["source"]["quality"] = "thin"
+    write_json(run / "03_read/documents.json", documents)
+    counts = dashboard.detail(run_id)["source_counts"]
+    total = len(documents["documents"])
+    assert (counts["usable"], counts["short"], counts["readable"]) == (0, total, total)
 
 
 def test_draft_and_its_citations_are_available_at_the_draft_gate(dashboard):

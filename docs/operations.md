@@ -26,8 +26,8 @@ uv run --no-editable research replay RUN_ID
 skips manual pauses for subsequent stages; it does not bypass mechanical validation.
 Default behavior pauses after every stage. Prefer manual gates while learning.
 Automatic mode also stops at insufficient Read coverage. A bounded source-recovery
-round, an added document, or explicit limited-coverage approval is required; zero usable
-sources block Evidence. Use `--env-file .env` with live commands when keys are saved there.
+round, an added document, or explicit limited-coverage approval is required; no readable
+text blocks Evidence. Use `--env-file .env` with live commands when keys are saved there.
 See the [source guardrail walkthrough](source-guardrails.md) for the budget policy.
 
 ## Artifacts
@@ -94,11 +94,13 @@ copies its approved upstream outputs and re-executes from that generation's entr
 | Model output remains malformed | Inspect saved responses; improve the stage contract and rerun that stage |
 | Source HTTP error or blocked download | Inspect the source note; choose an accessible source and rerun discovery |
 | Access denied (403) | New guarded Read tries reserves without repeated automatic retries. Add an accessible document or request bounded recovery. |
-| Sparse Read coverage | Use `--find-more`, `upgrade --input`, or `--accept-limited "reason"`; zero usable text cannot proceed. |
+| Sparse Read coverage | Use `--find-more`, `upgrade --input`, or `--accept-limited "reason"`; no readable text cannot proceed. |
 | Version-pinned legacy run | Resume/replay with its bundled trusted runtime, or use `upgrade RUN_ID` to create a guarded copy with inherited Scope. |
 | No extractable PDF text | Supply a text-based PDF or manually prepared Markdown; OCR is outside this release |
 | Context exceeds its character limit | Reduce source selection or input scope; the application does not silently truncate the prompt |
-| Source text seems incomplete | Inspect omitted segment counts and full normalized text; adjust the plan or source inventory |
+| Source text that must be included does not fit | Remove IDs from `pinned_segments` in `03_read/sources.json`, or use fewer sources |
+| Source text seems incomplete | Open the source's text at the Read gate. In the dashboard choose **Add to Evidence** on a segment marked "left out"; from the terminal, add its ID to that source's `pinned_segments` in `03_read/sources.json` |
+| A short but genuine page is not counted | Accept limited coverage with a reason, or start the run with a lower `--min-source-prose` |
 | Excerpt does not match | In the dashboard, compare the cited segment and edit the Evidence handoff. Remove unsupported items and record gaps. For an already failed review, use Reopen Evidence review; it makes no external calls. |
 | Unknown citation in the draft | Rerun stage 05 and fix the marker at its review gate |
 | Request limit exhausted | Raise the cumulative limit explicitly with `rerun`, or accept the documented gap |

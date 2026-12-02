@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from research_pipeline.compat import V2_HASH, freeze_legacy_contracts, legacy_module
-from research_pipeline.engine import Runtime, derive_run, replay
+from research_pipeline.compat import V2_HASH, V3_HASH, freeze_legacy_contracts, legacy_module
+from research_pipeline.engine import Runtime, derive_run, replay, rerun
 from research_pipeline.models import Documents, EvidenceSet
 from research_pipeline.reporting import passages_for, report_issues
 from research_pipeline.storage import PipelineError, read_json, read_record, write_json
@@ -16,7 +16,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 3 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 4 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -194,6 +194,27 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
     assert "## Main claim" in (fresh / "report.md").read_text()
     assert (path / "report.md").read_bytes() == original
     assert old.implementation_hash() == V2_HASH
+
+
+def test_saved_v3_runtime_is_pinned_across_resume_rerun_and_replay(workspace):
+    old = legacy_module("v3")
+    from research_pipeline.legacy.v3.models import ResearchBrief, Settings
+    fixture = read_json(workspace / "fixtures/architecture.json")
+    path = old.make_run(workspace, ResearchBrief(question=fixture["question"]), "demo", Settings(),
+                        fixture="architecture")
+    # Current contracts must not leak into stages the old run has not attempted yet.
+    contract = workspace / "stages/04_evidence/CONTEXT.md"
+    contract.write_text(contract.read_text() + "\nA later contract edit.\n")
+    Runtime(workspace, path).execute()
+    runtime = Runtime(workspace, path)
+    assert runtime.manifest.implementation_sha256 == V3_HASH
+    runtime.execute(resume=True, auto_approve=True)
+    assert "A later contract edit." not in read_json(path / "factory/1/0-04_evidence.json")["contract"]
+    original = (path / "report.md").read_bytes()
+    assert (replay(workspace, path).run / "report.md").read_bytes() == original
+    assert rerun(workspace, path, "05_draft", auto_approve=True).manifest.generation == 2
+    assert read_json(path / "manifest.json")["schema_version"] == 3
+    assert old.implementation_hash() == V3_HASH
 
 
 def test_empty_evidence_produces_an_explicit_unanswered_report(new_run):

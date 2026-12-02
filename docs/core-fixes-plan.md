@@ -1,7 +1,24 @@
 # Plan: core fixes for problems 2 to 5
 
-Status: proposed on 2026-12-02. Nothing in `src/research_pipeline/`, `stages/`, or `legacy/`
-has been changed yet. The dashboard-only fixes from the same review are already done.
+Status on 2026-12-02: steps 0 to 3 are built as schema 4. Step 4 is not started, because it
+needs an approved paid test first. No live run has used schema 4 yet.
+
+Where the build differs from the text below:
+
+- **Copies of one work** (step 1) are fallbacks right behind their original, not ranked last. An
+  open copy ranked last could fall out of the pool while its blocked original stayed in.
+- **Follow-up goal** (step 1): Read aims for one more source per query, but the target a reviewer
+  must meet or waive rises by one, as before.
+- **Text selection** (step 3) uses no word stemming. The even share is half the room divided by
+  the number of sources, up to 6,000 characters each, instead of a fixed 2,500.
+- **Segments quoted by approved Evidence** (step 3) always stay selected, or a follow-up could not
+  validate them.
+- **Legacy errors** (step 0): errors raised by a bundled runtime are translated, so the dashboard
+  shows their real message instead of "operation failed".
+
+With the built code, the labelled run reaches 8 of 11 passages, with or without room set aside
+for earlier evidence. The first Evidence prompt would hold about 45,400 characters of source
+text.
 
 The problems come from one live user-test run. Every number below was measured offline on
 saved downloads, searches, and model responses. No paid calls were made. Most of it is one
@@ -19,7 +36,7 @@ run and one small set of labels, so treat it as direction, not proof.
 Step 0 protects saved runs. Steps 1 to 4 then fix problems 5, 2, 3, and 4, in that order.
 Release steps 0 to 3 together, and step 4 after its paid test (see "Release").
 
-## Step 0: keep existing runs working (do this first)
+## Step 0: keep existing runs working (built)
 
 Any edit to a top-level file in `src/research_pipeline/` stops runs made with the current
 code from resuming, rerunning, or replaying. Seven saved runs use the current code
@@ -40,7 +57,7 @@ code from resuming, rerunning, or replaying. Seven saved runs use the current co
 **Proven in a scratch copy:** with steps 1 to 3 applied and a simulated core edit, the live run
 replayed through v3 with a byte-identical report and no external requests.
 
-## Step 1: follow-up ranking (problem 5)
+## Step 1: follow-up ranking (problem 5, built)
 
 **What happened.** Two follow-up searches found 16 new sources. Five slots were open. Four went
 to leftover reserves and one to a new find. `discover()` always passes `plan.question` to
@@ -64,7 +81,7 @@ source, so the order decides what gets read.
 **Tests:** new finds beat tied reserves; both queries are represented; reviewer order survives;
 a refused host goes last; the recovery round that makes no search keeps its order.
 
-## Step 2: usable means readable prose (problem 2)
+## Step 2: usable means readable prose (problem 2, built)
 
 **What happened.** `assess_coverage` counts any document with a segment. Characters in full
 sentences (eight or more words, ending in punctuation) across all 16 pages saved by real runs:
@@ -95,7 +112,7 @@ can still accept limited coverage with a reason. This checks form, not relevance
 **Tests:** a cookie banner does not stop Read early; a user document always counts; thin-only
 coverage needs a reason; the demo topics still pass.
 
-## Step 3: get the right text to the model (problem 3)
+## Step 3: get the right text to the model (problem 3, built)
 
 **What happened.** I read the full text of the live run's sources and labelled 11 passages that
 clearly bear on the question. The model saw 4. Three causes:
@@ -136,7 +153,7 @@ in four or five extra calls. Decide after the rest is in place.
 exceeds the limit, including in a follow-up with earlier evidence; unknown passage IDs are
 still rejected; excerpts stay exact.
 
-## Step 4: check each sentence (problem 4)
+## Step 4: check each sentence (problem 4, not started)
 
 **What happened.** The draft said a source "clarifies" something its quote does not say. Verify
 replied that all claims were supported. Causes:
@@ -191,8 +208,7 @@ failures, so raise the dashboard default to 12 and show retries in the interface
 
 ## Decisions needed
 
-1. **Scope:** steps 0 to 3 first, or all the steps in one release? Recommended: 0 to 3 first.
-   They are deterministic and need no paid calls. The cost is a second bundled runtime (v4).
+1. **Scope:** decided. Steps 0 to 3 went first.
 2. **Step 4 test:** approve a small paid test, and choose a second model if you want one.
 
 ## Also noticed, not planned

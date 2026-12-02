@@ -13,7 +13,8 @@ branch and pauses at the separate review node. Neither framework guarantees sour
 
 | Setting | New live default | Meaning |
 | --- | --- | --- |
-| Usable source target | 3 | Nonempty selected documents, excluding exact duplicate normalized text |
+| Usable source target | 3 | Documents with enough full-sentence text, excluding exact duplicate normalized text |
+| Minimum full-sentence text | 1,200 characters | Below this a web page is "thin": kept for Evidence, not counted. CLI `--min-source-prose`; 0 turns it off |
 | Candidate pool cap | 10 | Selected and reserve candidates retained after URL deduplication |
 | Distinct processed source cap | 8 | Different sources attempted; failed sources still count |
 | Download attempt cap | 8 | Actual fetch requests, including retries; cache hits cost no new request |
@@ -37,13 +38,16 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
    Search snippets stay discovery metadata. URL deduplication removes repeated candidates.
 2. Explicit local inputs take priority. A visible heuristic ranks web results using lexical
    relevance, a small education/government-domain preference, and host diversity. Search
-   order breaks ties. Review the candidates yourself: these signals do not establish quality.
+   order breaks ties. Likely copies of one work are fallbacks behind their original. Review the
+   candidates yourself: these signals do not establish quality. In a follow-up, new finds are
+   ranked by the query that found them and come before old reserves.
 3. Read tries selected candidates and then reserves until the coverage baseline is met or
    a source/download cap is reached. It records failures and replacement history instead
    of dropping failed sources from the catalog.
-4. Read retains full normalized text with page/paragraph markers. Lexical selection chooses
-   bounded segments for model context and records omissions. Exact normalized text hashes
-   prevent duplicate documents from inflating the usable count.
+4. Read retains full normalized text with page/paragraph markers. BM25 word ranking chooses
+   segments under one budget shared by all sources and records omissions. The dashboard marks
+   each segment as sent or left out, and lets you add one at the Read gate. Exact normalized
+   text hashes prevent duplicate documents from inflating the usable count.
 5. `03_read/coverage.json` records counts, distinct origins, issues, and the current decision.
    Review recomputes its assessment and signature from actual source text; an old decision
    cannot silently approve edited content.
@@ -53,6 +57,7 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
 | Selected candidate | Discovered URL; no evidence text yet |
 | Downloaded | Readable normalized text exists |
 | Downloaded · N/M segments selected (`partial`) | Extraction succeeded; some text was omitted from bounded model context |
+| Very little text · not counted (`quality: thin`) | Too few full sentences to count; often a cookie banner, login page, or catalogue entry |
 | Access denied (403) | The site refused automated access; try reserves or supply an accessible local document |
 | Temporarily unavailable | Retryable network/server error remained after the bounded policy |
 | Unsupported | No supported readable text, such as an empty/scanned PDF requiring OCR |
@@ -79,10 +84,10 @@ Even automatic mode pauses when Read is below its baseline:
 - **Add PDF or Markdown:** create a new guarded copy with an explicit snapshotted document.
   It inherits the unchanged approved Scope and matching saved responses, then pauses at
   Discover. The original run is preserved. Uploads must be nonempty and at most 10 MB.
-- **Continue with limited coverage:** requires at least one usable document and a written
-  reason. The reviewed decision, failures, and coverage limitations reach the audit/report.
+- **Continue with limited coverage:** requires at least one readable document, which may be
+  thin, and a written reason. The reviewed decision, failures, and coverage limitations reach the audit/report.
 
-Zero usable text always blocks Evidence. This prevents paying for synthesis without any
+No readable text at all always blocks Evidence. This prevents paying for synthesis without any
 source material. Changing text or the source catalog invalidates the old coverage signature
 and requires another decision. Explicit local inputs are research data and cannot grant
 tool permissions. Live Evidence sends selected source text to the configured inference
@@ -120,8 +125,8 @@ uv run --no-editable research replay COMPLETED_RUN_ID
 
 ## Earlier runs and reproducibility
 
-The original version-1 runtime and stage instructions are bundled as trusted compatibility
-assets. Its source hash is verified before use. Known old runs retain their original
+The version-1, version-2, and version-3 runtimes and stage instructions are bundled as trusted
+compatibility assets. Each source hash is verified before use. Known old runs retain their original
 checkpoint behavior, contracts, and report replay. Unknown implementation hashes stop
 with a version error; a manifest cannot name arbitrary executable code.
 

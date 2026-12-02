@@ -5,9 +5,9 @@ documents into an evidence-backed report. **LangGraph controls execution; Interp
 Context Methodology (ICM) organizes scoped context and editable handoffs.** Hugging Face
 provides the live model integration, and SerpApi provides web discovery.
 
-**Status - 1 December 2026:** offline workflow, review/resume behavior, and replay are
-verified, with 146 tests passing. Source guardrails now retain reserve candidates, replace
-unreadable sources within bounded budgets, and pause for a coverage decision before Evidence. A local dashboard supports new questions, visible stage
+**Status - 2 December 2026:** offline workflow, review/resume behavior, and replay are
+verified, with 171 tests passing. Source guardrails now retain reserve candidates, replace
+unreadable or nearly empty sources within bounded budgets, and pause for a coverage decision before Evidence. A local dashboard supports new questions, visible stage
 progress, editable review handoffs, and saved-run inspection. Hugging Face returned live
 Scope and Evidence responses, and SerpApi discovery and public source fetching succeeded.
 The pilot run has completed all six review gates and generated a live report after
@@ -116,12 +116,12 @@ flowchart LR
 
 A review gate follows every stage. Read tries reserve candidates before pausing. Insufficient
 coverage requires finding replacements, adding a local document, or explicitly accepting
-limited coverage with a reason; zero usable sources block Evidence. One acquisition recovery
+limited coverage with a reason; no readable text blocks Evidence. One acquisition recovery
 round and one model-guided Evidence follow-up share the same request budgets. Remaining
 gaps stay visible in the report. New report layout and provenance are enforced in Python,
 not left to prompt compliance. Human review still evaluates whether citations support the
-wording. The new schemas have offline and mocked-live coverage; no new paid live smoke run
-was performed for this change.
+wording. The new schemas have offline and mocked-live coverage; no paid live run has
+used the current version (schema 4) yet.
 
 | Stage | Responsibility | Authoritative handoff |
 | --- | --- | --- |
@@ -235,8 +235,10 @@ The first installation requires downloads unless the pinned distributions are al
 - Topic-independent interfaces do not guarantee a complete or correct answer to every topic.
 - Exact excerpt matching checks provenance within approved extracted text; it does not prove
   a claim follows from that excerpt or that its source is reliable.
-- Lexical context selection can omit relevant passages. PDF tables and reading order may
-  need visual checking. Full normalized text and omission notes remain available.
+- Word-based text selection (BM25) can omit passages that make the point in different words.
+  The Read gate shows what was left out and lets you add it. PDF tables and reading order may
+  need visual checking.
+- The check for thin pages measures full sentences, not relevance or truth.
 - Semantic review uses the same configured model as drafting and requires human judgment.
 - Public text sources are supported. OCR, audio/images, authenticated pages, JavaScript
   rendering, paywall bypass, concurrency, and hosted deployment are outside this release.

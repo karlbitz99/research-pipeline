@@ -65,8 +65,8 @@ provides local persistence, not a substitute for the human-readable artifacts.
 | --- | --- | --- |
 | 01 | `plan.json` | `plan.md` |
 | 02 | `sources.json` | Original tool responses in recordings |
-| 03 | `sources.json`, `coverage.json`, `texts/*.md` | Selected `documents.json` |
-| 04 | `evidence.json` | `evidence.md`, deterministic `passages.json`, prior approved records |
+| 03 | `sources.json` (including `pinned_segments`), `coverage.json`, `texts/*.md` | Selected `documents.json` |
+| 04 | `evidence.json` | `evidence.md`, `passages.json` for the model, `passage_index.json` for Python, prior approved records |
 | 05 | Narrative in `draft.md` | `composition.json`, generated references/trail; final linked report |
 | 06 | Semantic commentary in `audit.json` | Mechanical checks recomputed on approval |
 
@@ -87,11 +87,19 @@ SerpApi returns candidate URLs. Discover pools permitted queries, canonicalizes 
 and keeps query provenance. Explicit local documents take priority. Web ranking combines
 lexical relevance, a small education/government domain heuristic, stable search-order ties,
 and host diversity. These are review aids, not proof of quality. Selected sources and
-reserve candidates share a bounded pool.
+reserve candidates share a bounded pool. A likely copy of the same work on another site
+stays in reserve, right behind its original, and is downloaded only if the original fails.
+
+A follow-up round ranks differently, because the original question is already covered. Each
+new find is scored against the query that found it, and the queries take turns. Old reserves
+follow in the order the reviewer left them. Sites that already refused access go last. Read
+then aims for one more usable source per follow-up query (at most two), within the same caps.
 
 Read replaces inaccessible, unsupported, or duplicate text from reserves, within the
-processed-source and download-attempt caps. Only selected nonempty extracted documents
-count toward coverage. Normalized text hashes remove exact duplicates; distinct host/local
+processed-source and download-attempt caps. Only sources with at least `min_source_prose`
+characters in full sentences (default 1,200) count toward coverage, which screens out cookie
+banners and catalogue pages. Thin text stays available to Evidence. Documents the user supplied
+and demo fixtures count at any length. This checks form, not relevance or truth. Normalized text hashes remove exact duplicates; distinct host/local
 origins are a baseline for diversity, not proof of editorial independence. Partial context
 selection remains usable with segment counts and omissions recorded.
 
@@ -114,11 +122,16 @@ It sends no credentials or cookies to source sites and uses no browser or JavaSc
 HTML main text is extracted by Trafilatura; PDFs use pypdf. PDF extraction preserves
 page identifiers but can lose visual reading order or table structure.
 
-Text is split into marked chunks. A simple lexical-overlap score selects chunks under
-the per-source character budget. This is an inspectable baseline, not semantic retrieval;
-it can miss relevant passages. Full normalized text and omission counts remain visible.
-There is no vector database. The combined context has a separate character limit; an
-overflow stops with an error rather than silently dropping declared inputs.
+Text is split into marked chunks. BM25, a standard ranking that favours rare question words,
+orders the chunks of all sources together. They share one budget: the room left in the
+Evidence prompt after its other parts. Each source first gets its best chunk. Half the room is
+then split evenly, up to `source_chars` per source, and the rest goes to the best remaining
+chunks of any source. Chunks quoted by earlier approved Evidence always stay, and a reviewer
+can add others through `pinned_segments`. This is an inspectable baseline, not semantic
+retrieval; it misses passages that make the point in different words. Full normalized text and
+omission counts remain visible. There is no vector database. The combined context has a
+separate character limit; an overflow stops with an error rather than silently dropping
+declared inputs.
 
 Models receive source material inside a JSON data envelope. They have no shell,
 arbitrary file reader, or unrestricted tool execution interface. This limits what a
@@ -148,8 +161,8 @@ unaltered saved artifacts; it is not a promise about new live model generations.
 
 ## Versioned runs and guarded copies
 
-New runs use schema version 3 and `report_format: structured-v1`. Known version-1 and
-version-2 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
+New runs use schema version 4 and `report_format: structured-v1`. Known version-1,
+version-2, and version-3 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
 missing frozen contracts use the corresponding trusted workspace snapshot. This preserves
 old checkpoints and byte-identical replay without applying new graph or report contracts
 to their saved responses. Unknown implementation hashes stop
@@ -165,7 +178,8 @@ upload creates the same kind of copy, keeping the original brief and history int
 
 Evidence interpretation uses `EvidenceSelections`: the model selects stable passage IDs,
 while Python copies exact, contiguous source text and assigns evidence IDs. Passages are
-bounded to 600 characters, with saved offsets into the selected source segment. A follow-up
+bounded to 600 characters. The model sees them grouped by source, with the title and host, as
+ID and text only; `passage_index.json` keeps the offsets into each segment. A follow-up
 loads the integrity-checked prior approval, revalidates it against current text, preserves
 its records and IDs, and appends additional interpretations. Explicit reruns create a new
 generation and may regenerate Evidence.

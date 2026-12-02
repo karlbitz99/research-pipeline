@@ -6,12 +6,16 @@
 | --- | --- | --- |
 | reference | references/research-policy.md | Citation and inference rules |
 | working | 01_scope/plan.json | Research subquestions |
-| working | 04_evidence/passages.json | Available saved passages, with stable passage IDs |
+| working | 04_evidence/passages.json | Saved passages grouped by source, with stable passage IDs |
 | working | 04_evidence/previous_evidence.json | Previously approved records retained by Python |
 | working | 03_read/coverage.json | Approved source coverage and limitations |
 | mechanical | 03_read/documents.json | Python validates and copies source text |
+| mechanical | 04_evidence/passage_index.json | Python keeps each passage's segment and offsets |
 
 ## Process
+
+`passages.json` lists each source with its title, host, and passages in reading order. Each
+passage is `[passage_id, text]`. Some text of a source may have been left out.
 
 Select up to six NEW, useful passages using only their passage_id. Return a claim, kind
 (supported, inference, or conflict), and a short explanation for each selection. Python
@@ -27,7 +31,7 @@ exhaustive. Propose at most two targeted follow-up queries when additional sourc
 ## Outputs
 
 `04_evidence/evidence.json` is authoritative and editable. `evidence.md` is a generated view.
-`passages.json` and `previous_evidence.json` record model inputs, not editable handoffs.
+`passages.json`, `passage_index.json`, and `previous_evidence.json` are not editable handoffs.
 There is one semantic follow-up round within shared budgets. Unperformed suggestions
 remain visible as gaps. A later pass cannot silently rewrite approved records.
 

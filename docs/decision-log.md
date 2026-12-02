@@ -10,7 +10,7 @@
 | JSON records, Markdown prose | Validate machine inputs while keeping narrative editable | Generated views must be distinguished from handoffs |
 | SQLite for control state | Persist progress between terminal invocations | Single-user local storage |
 | Public fetcher with pinned addresses | Bound source access and reject private-network redirects | Some websites and nonstandard ports are unsupported |
-| Simple lexical segment selection | Make retrieval mechanics explainable | Relevant passages can be missed |
+| BM25 word ranking with one shared text budget | Explainable, deterministic, and no new dependency | Passages in different words are still missed |
 | One acquisition recovery and one Evidence follow-up, sharing small caps | Recover inaccessible sources without endless searching | Recovery can consume the remaining search budget |
 | Scripted synthetic fixtures | Teach and test without keys or claimed live research | Offline runs cannot establish model quality |
 | Strict response replay | Fail visibly when evidence of a prior response is missing | Requires preserving recordings and review snapshots |
@@ -111,3 +111,27 @@ with a trusted hash, alongside schema 1. Existing checkpoints/replays retain the
 behavior. An explicit new copy uses schema 3; rerunning an old run keeps the old generator.
 These are engineering additions to the ICM adaptation. They do not guarantee source quality,
 semantic support, exhaustive research, or agreement between independent sources.
+
+## Source ranking, thin pages, and text selection, 2 December 2026
+
+A live user-test run showed three source problems. A follow-up ranked its own new finds behind
+old reserves. A cookie banner counted as a usable source. Most source text never reached the
+model: of 11 passages labelled by hand as bearing on the question, it saw 4.
+
+Schema 4 ranks follow-up finds by the query that found them, counts only sources with enough
+full sentences, and ranks text with BM25 under one budget shared by all sources. On the same
+saved run, 8 of the 11 labelled passages now fit in the prompt, within the same limit. That is
+one run with one set of labels, so it shows direction, not general performance.
+
+Three choices differ from the first design:
+
+- **Copies of one work are fallbacks behind their original.** Ranking them last let an open copy
+  fall out of the pool while the blocked original stayed in.
+- **No word stemming.** It made no difference at the size used, and was no better at smaller ones.
+  Ignoring common question words ("how", "they", "that") mattered much more.
+- **The even share adapts to the number of sources** instead of being a fixed 2,500 characters.
+
+The schema-3 runtime and contracts are bundled byte for byte as `legacy/v3`. Errors from a
+bundled runtime are now translated, so the dashboard shows their real message. Checking each
+draft sentence against its quotes is planned separately and needs a paid test first. See the
+[core fixes plan](core-fixes-plan.md).

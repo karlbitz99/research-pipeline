@@ -1,0 +1,30 @@
+# Discover — ICM layer 2
+
+## Inputs
+
+| Role | Path | Use |
+| --- | --- | --- |
+| reference | references/research-policy.md | Source selection standards |
+| working | 01_scope/plan.json | Initial queries |
+| working | brief.json | Explicit local inputs |
+
+## Process
+
+Deterministic Python calls SerpApi for the planned queries, removes duplicate canonical URLs,
+and collects a bounded candidate pool across all queries before selection. Local inputs
+come first. A visible relevance/domain heuristic ranks web candidates, with different
+hosts preferred before repeated hosts; this is not proof of quality or independence.
+Retain reserve candidates and their query provenance. A follow-up or recovery pass retains
+the approved Read inventory, including unavailable sources and replacement history.
+Snippet text is discovery metadata, not evidence. No model call occurs in this stage.
+
+## Outputs
+
+`02_discover/sources.json` is authoritative. `sources` are selected entries; `candidates`
+are reserve entries. Remove or reorder either list before approval; removed selected
+entries are not silently reintroduced from reserves.
+Local sources must be existing explicit inputs; source IDs remain stable.
+
+## Verify
+
+Review relevance and diversity. SerpApi rank is not a quality score. Confirm selected URLs.

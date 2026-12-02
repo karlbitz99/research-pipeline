@@ -42,10 +42,12 @@ Existing runs retain their saved settings.
    identify passages. The fixture uses synthetic Markdown sources; a real PDF can be
    supplied through the CLI input option or **Add PDF or Markdown** at Read review.
    Read also displays `coverage.json`: usable count, distinct origins, failures, and omissions.
-   Each source shows how much text Evidence can use. **Very little text** marks sources under
-   1,500 characters and shows their opening words, so a cookie banner or catalogue page is
-   easy to spot. This is a warning only: coverage still counts any source with text as
-   usable. Demo sources are brief on purpose and are never marked.
+   Each source shows how much text Evidence can use. **Very little text · not counted** marks
+   a source with fewer than 1,200 characters in full sentences and shows its opening words, so
+   a cookie banner or catalogue page is easy to spot. Runs made before schema 4 show **Very
+   little text** under 1,500 characters as a warning only. Demo sources are brief on purpose
+   and are never marked. Open a source's text to see which segments go to Evidence. Choose
+   **Add to Evidence** on one that was left out; ranking may drop another to make room.
 5. Approve Read. Evidence shows each claim, its kind, source ID, segment, exact excerpt,
    explanation, and remaining gaps. Open `evidence.json` to inspect the validated record.
    **Quote found in source · claim not checked** means only that the quoted words appear in
@@ -103,7 +105,7 @@ and Evidence follow-up compete for the same remaining budget. There is no unlimi
 If Read has too few usable sources or insufficient origin diversity, even automatic mode
 pauses. Choose **Find replacement sources** for one bounded acquisition recovery round,
 **Add PDF or Markdown** for a new copy with an explicit local input, or **Continue with
-limited coverage** and enter a reason. Zero usable sources disable limited continuation.
+limited coverage** and enter a reason. It is disabled only when no source has readable text.
 The decision is tied to the current source content; changing the handoff requires review
 again. Counts and distinct origins do not prove relevance, independence, or truth.
 
@@ -262,8 +264,8 @@ without checking the saved-run list first.
 | Model request cap exhausted | Inspect the used count, then choose Rerun and deliberately increase the model request cap. |
 | JSON cut off at output limit | Choose Adjust limits & rerun; review the suggested larger output allowance. More model calls alone cannot lengthen a reply. |
 | Access denied (403) | The site refused automated access. Read can try reserves. Add an accessible source or local document; repeated automatic retries are avoided. |
-| Downloaded · N/M segments selected | Extraction succeeded; context selection omitted some segments. Inspect full text and review relevance. |
-| Coverage needs a decision | Find replacements, add a PDF/Markdown document, or accept limited coverage with a reason. Zero usable text blocks Evidence. |
+| Downloaded · N/M segments selected | Extraction succeeded; context selection omitted some segments. Open the text to see which, and add any that matter. |
+| Coverage needs a decision | Find replacements, add a PDF/Markdown document, or accept limited coverage with a reason. No readable text blocks Evidence. |
 | Search request limit note | This is saved discovery metadata. Inspect omitted queries and the cap; rerun Discover with a higher cap if needed. Downstream outputs will be invalidated. |
 | Pausing takes time | An active request finishes first; pause stops before the next approval. |
 | Run is busy | Wait for its dashboard job or terminal command to release the per-run lock. |

@@ -5,7 +5,7 @@ reviewers still decide whether a passage supports the associated claim.
 """
 
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from .models import (
     Documents,
@@ -13,8 +13,11 @@ from .models import (
     EvidenceSelections,
     EvidenceSet,
     Passage,
+    PassageGroup,
+    PassageGroups,
     Passages,
     ReportComposition,
+    Segment,
     SourceInventory,
 )
 from .storage import canonical, digest
@@ -47,34 +50,56 @@ def plain(text: str) -> str:
     return re.sub(r"([\\`*_{}\[\]<>#!|])", r"\\\1", " ".join(text.split()))
 
 
+def segment_passages(source_id: str, segment: Segment) -> list[Passage]:
+    passages, start = [], 0
+    while start < len(segment.text):
+        end = min(start + 600, len(segment.text))
+        if end < len(segment.text):
+            boundaries = [m for m in re.finditer(r"[.!?]\s+|\s+", segment.text[start:end])
+                          if m.start() > 0]
+            preferred = [m for m in boundaries if m.start() >= 200 and
+                         segment.text[start + m.start()] in ".!?"]
+            candidates = preferred or boundaries
+            if candidates:
+                last = candidates[-1]
+                end = start + last.start() + (1 if last in preferred else 0)
+        raw = segment.text[start:end]
+        leading = len(raw) - len(raw.lstrip())
+        text = raw.strip()
+        if text:
+            offset = start + leading
+            identity = [source_id, segment.id, offset, text]
+            passages.append(Passage(
+                id="P" + digest(canonical(identity))[:16], source_id=source_id,
+                segment_id=segment.id, start=offset, end=offset + len(text), text=text,
+            ))
+        start = end
+    return passages
+
+
 def passages_for(documents: Documents) -> Passages:
-    passages = []
+    return Passages(passages=[
+        passage for document in documents.documents for segment in document.segments
+        for passage in segment_passages(document.source.id, segment)
+    ])
+
+
+def group_passages(documents: Documents, passages: Passages) -> PassageGroups:
+    """Name each source once and drop the offsets, which only Python needs."""
+    groups = []
     for document in documents.documents:
-        for segment in document.segments:
-            start = 0
-            while start < len(segment.text):
-                end = min(start + 600, len(segment.text))
-                if end < len(segment.text):
-                    boundaries = [m for m in re.finditer(r"[.!?]\s+|\s+", segment.text[start:end])
-                                  if m.start() > 0]
-                    preferred = [m for m in boundaries if m.start() >= 200 and
-                                 segment.text[start + m.start()] in ".!?"]
-                    candidates = preferred or boundaries
-                    if candidates:
-                        last = candidates[-1]
-                        end = start + last.start() + (1 if last in preferred else 0)
-                raw = segment.text[start:end]
-                leading = len(raw) - len(raw.lstrip())
-                text = raw.strip()
-                if text:
-                    offset = start + leading
-                    identity = [document.source.id, segment.id, offset, text]
-                    passages.append(Passage(
-                        id="P" + digest(canonical(identity))[:16], source_id=document.source.id,
-                        segment_id=segment.id, start=offset, end=offset + len(text), text=text,
-                    ))
-                start = end
-    return Passages(passages=passages)
+        source = document.source
+        items = [(p.id, p.text) for p in passages.passages if p.source_id == source.id]
+        if items:
+            host = urlsplit(source.location).hostname if source.kind == "web" else None
+            groups.append(PassageGroup(source_id=source.id, title=source.title,
+                                       host=host or "local document", passages=items))
+    return PassageGroups(sources=groups)
+
+
+def prompt_chars(source_id: str, segment: Segment) -> int:
+    """Exactly what a segment adds to the grouped passages in the Evidence prompt."""
+    return sum(len(canonical([p.id, p.text])) + 1 for p in segment_passages(source_id, segment))
 
 
 def selection_issues(result: EvidenceSelections, passages: Passages) -> list[str]:

@@ -55,12 +55,12 @@ target of deterministic saved-response replay; the editorial revision is a separ
 
 ## Default for every new run
 
-New CLI and dashboard runs use schema 3 and `report_format: structured-v1`, including both
+New CLI and dashboard runs use schema 4 and `report_format: structured-v1`, including both
 offline fixtures and topic-independent live runs. No editorial sidecar or manual Markdown
 repair is required for the default report structure and source trail.
 
 1. **Evidence:** Python creates saved passages with stable IDs, source/segment identifiers,
-   and exact offsets. The model selects passage IDs and interprets them. Python supplies
+   and exact offsets. The model sees them grouped under each source's title and host, and selects passage IDs and interprets them. Python supplies
    the quotation, IDs, and ledger entry, avoiding retyped, stitched, or paraphrased quotes.
 2. **Follow-up:** previously approved records are loaded from their integrity-checked review
    snapshot and retained unchanged. New records receive new IDs. Remaining search suggestions
@@ -89,7 +89,8 @@ are still four model requests in the normal, single-pass six-stage workflow. Wit
 evidence, code emits an explicit unanswered report with no fabricated citations; this is
 workflow completion, not successful research.
 
-Existing runs and replays retain their original trusted runtime and frozen prompts. A
+Schema 4 changes how sources and text are chosen, not the report format. See the
+[core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.
 New schema prompts generally need new Evidence/Draft responses in live mode; a live copy

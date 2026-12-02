@@ -208,7 +208,7 @@ function renderRun() {
     (manifest.error || (failedJob && !runningJob && manifest.status !== "complete")) && el("div", {class: "notice red run-error", role: "alert"}, data.diagnostic?.message || manifest.error || failedJob.error),
     pipeline(data.stages), el("p", {class: "pipeline-note"}, `${completeCount} of 6 stages approved · ${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
     el("div", {class: "stats"}, ...[
-      ["Readable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable${counts.short ? ` · ${counts.short} very short` : ""}`], ["Evidence records", evidenceCount, data.evidence_validation ? quoteSummary(data.evidence_validation) : "awaiting quote checks"],
+      ["Usable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable${counts.short ? ` · ${counts.short} with little text` : ""}`], ["Evidence records", evidenceCount, data.evidence_validation ? quoteSummary(data.evidence_validation) : "awaiting quote checks"],
       [manifest.mode === "replay" ? "Saved responses reused" : "Model requests", manifest.mode === "replay" ? manifest.usage.cache_hits : manifest.usage.model_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.model_requests} max` : "no paid inference"],
       ["Search requests", manifest.usage.search_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.search_requests} max` : manifest.mode === "replay" ? "no live searches" : "fixture responses"],
       ["Download attempts", manifest.usage.fetch_requests, data.guardrails ? `of ${manifest.settings.limits.fetch_requests} max` : "original source policy"]
@@ -239,12 +239,12 @@ function controls(data, runningJob) {
   } else if (manifest.status === "awaiting_review") {
     const lowCoverage = manifest.pending_stage === "03_read" && (data.guardrails ? !data.summary.coverage?.sufficient : data.source_counts.usable < data.source_counts.target);
     if (lowCoverage) {
-      message = "Source coverage needs a decision before Evidence can run. A readable source count is a baseline; inspect relevance and independence too.";
+      message = "Source coverage needs a decision before Evidence can run. A usable source count is a baseline; inspect relevance and independence too.";
       if (!data.guardrails) row.append(button("Create guarded copy", () => confirmRerun(null, "guarded_copy"), "button primary", busy));
       else {
         row.append(button("Find replacement sources", () => runAction("approve", null, {coverage_decision: "find_more"}), "button primary", busy || dirty || !data.can_find_more));
         row.append(button("Add PDF or Markdown", chooseDocument, "button", busy || dirty));
-        row.append(button("Continue with limited coverage", acceptLimited, "button", busy || dirty || data.source_counts.usable === 0));
+        row.append(button("Continue with limited coverage", acceptLimited, "button", busy || dirty || data.source_counts.readable === 0));
       }
     } else {
     message = `Review ${stageLabel(manifest.pending_stage)} before continuing. Approval validates and snapshots the saved handoff.`;
@@ -335,11 +335,12 @@ function renderPanel() {
           `Saved discovery note: some queries were omitted by this run’s search cap. ${budget.omitted_queries.length ? `${budget.omitted_queries.length} of ${budget.planned_queries.length} planned initial queries were skipped. ` : ""}This run has used ${budget.used} of ${budget.limit} allowed search requests. These are local run limits; your SerpApi account quota is separate. Viewing this note makes no new searches. Raise the cap and rerun Discover to revisit omitted queries.` : note);
         contents.push(el("div", {class: "notice amber"}, ...notes.map(note => el("p", {}, note))));
       }
-      if (stageIndex === 2 && current.source_counts.short) contents.push(el("div", {class: "notice amber"},
+      // Newer runs do not count these sources, and the coverage issues above name each one.
+      if (stageIndex === 2 && current.source_counts.short && current.manifest.schema_version < 4) contents.push(el("div", {class: "notice amber"},
         el("strong", {}, `${current.source_counts.short} of ${current.source_counts.usable} usable sources ${current.source_counts.short === 1 ? "has" : "have"} very little text`),
         el("p", {}, "A cookie banner, login wall, or catalogue page still counts as usable. Check the marked sources below before you approve.")));
       contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
-        stageIndex === 2 && current.source_text[source.id]?.short && pill("Very little text", "amber"), el("span", {class: "muted mono"}, source.id)),
+        stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
         el("h3", {}, source.title), externalLink(source.location, source.location),
         stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.note),
         stageIndex === 2 && extractedText(current.source_text[source.id]),
@@ -347,6 +348,8 @@ function renderPanel() {
           const file = current.files.find(file => file.path.startsWith("03_read/texts/") && file.path.includes(source.id));
           if (file) loadArtifact(file.path); else toast("No extracted text is available for this source.");
         }, "button quiet small"))));
+      if (stageIndex === 2 && inventory.sources.some(source => source.status === "partial")) contents.push(el("p", {class: "muted"},
+        `Word matching chose which segments Evidence sees, and it can miss a passage that uses different words. Open a source's text to see what was left out${canPin() ? " and add it" : ""}.`));
       if (stageIndex === 1) {
         contents.push(el("div", {class: "notice"}, "Search snippets are discovery metadata. Evidence is extracted only after source pages have been read."));
         if (inventory.candidates?.length) contents.push(el("h3", {}, `${inventory.candidates.length} reserve candidates`), el("p", {class: "muted"}, "Read tries these in order when coverage is insufficient, within the download and source caps. Ranking is a heuristic for review."),
@@ -405,9 +408,37 @@ function snippet(source) {
   return source.snippet && el("p", {}, el("span", {class: "muted"}, "Search snippet: "), source.snippet);
 }
 function extractedText(text) {
-  if (!text?.segments) return null;
-  return [el("p", {class: "muted"}, `${text.characters.toLocaleString()} characters available to Evidence`),
+  if (!text?.characters) return null;
+  return [el("p", {class: "muted"}, `${text.characters.toLocaleString()} characters available to Evidence${text.pinned.length ? ` · ${text.pinned.length} added by you` : ""}`),
     text.short && el("blockquote", {class: "source-opening"}, text.opening, text.characters > text.opening.length && "…")];
+}
+function canPin() {
+  return current.manifest.schema_version >= 4 && current.editable.includes("03_read/sources.json");
+}
+// A saved segment says whether Evidence sees it. At the Read gate the reviewer can add one.
+function segmentMarker(id, view) {
+  const marker = el("div", {id, class: "source-marker"}, `Normalized segment ${id}`);
+  const sourceId = /^03_read\/texts\/(S[0-9a-f]+)\.md$/.exec(view.path || "")?.[1], text = current?.source_text[sourceId];
+  if (!text?.characters) return marker;
+  const pinned = text.pinned.includes(id), sent = text.selected.includes(id);
+  marker.append(" · ", pinned ? "sent to Evidence, added by you" : sent ? "sent to Evidence" : "left out");
+  if (!sent) marker.classList.add("omitted");
+  if (canPin() && (pinned || !sent)) marker.append(" ", button(pinned ? "Remove" : "Add to Evidence", () => pinSegment(sourceId, id, !pinned), "button small", busy || dirty));
+  return marker;
+}
+async function pinSegment(sourceId, id, add) {
+  if (busy || dirty) return; busy = true;
+  const url = `/api/runs/${encodeURIComponent(selected)}/artifact`, path = "03_read/sources.json";
+  try {
+    const file = await api(`${url}?path=${encodeURIComponent(path)}`);
+    if (file.truncated) throw new Error("The source list is too large to edit here.");
+    const inventory = JSON.parse(file.content), source = inventory.sources.find(item => item.id === sourceId);
+    source.pinned_segments = source.pinned_segments.filter(item => item !== id).concat(add ? [id] : []);
+    await api(url, {path, content: JSON.stringify(inventory, null, 2) + "\n", expected_sha256: file.sha256});
+    toast(add ? `Evidence will see ${id}. Another segment may have been left out to make room.` : `${id} is no longer added by you. Ranking decides whether Evidence sees it.`);
+    await refresh(true);
+  } catch (error) { toast(error.message, true); }
+  finally { busy = false; renderRun(); }
 }
 function sourceLabel(source) {
   if (source.http_status === 403 || /HTTP 403/.test(source.note || "")) return "Access denied (403)";
@@ -679,7 +710,7 @@ function markdown(text, view = readingView()) {
     if (/^<!-- report-provenance:(start|end) -->$/.test(line)) { i++; continue; }
     if (!line.trim()) { i++; continue; }
     const segment = /^<!-- segment:(p\d+-b\d+) -->$/.exec(line);
-    if (segment) { root.append(el("div", {id: segment[1], class: "source-marker"}, `Normalized segment ${segment[1]}`)); i++; continue; }
+    if (segment) { root.append(segmentMarker(segment[1], view)); i++; continue; }
     if (line.startsWith("```")) { const code = []; i++; while (i < lines.length && !lines[i].startsWith("```")) code.push(lines[i++]); i++; root.append(el("pre", {}, code.join("\n"))); continue; }
     const heading = /^(#{1,6}) (.+)/.exec(line);
     if (heading) { root.append(el(`h${heading[1].length}`, {id: heading[2].toLowerCase().replace(/[^\w -]/g, "").replace(/ /g, "-")}, inline(heading[2], view))); i++; continue; }

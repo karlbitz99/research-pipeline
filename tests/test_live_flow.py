@@ -20,6 +20,7 @@ def test_live_graph_with_mocked_service_boundaries(workspace, monkeypatch):
     monkeypatch.setattr(LiveClient, "fetch", lambda self, request: fixture.fetch(request))
     settings = Settings()
     settings.limits.target_sources = 2
+    settings.limits.min_source_prose = 0  # Fixture sources are a few lines long.
     path = make_run(workspace, ResearchBrief(question=fixture.fixture["question"]), "live", settings)
     runtime = Runtime(workspace, path)
     runtime.execute(auto_approve=True)

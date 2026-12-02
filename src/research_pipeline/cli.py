@@ -95,6 +95,8 @@ def run(
     max_fetch_calls: Annotated[int, typer.Option(min=1, max=200)] = 8,
     candidate_pool: Annotated[int, typer.Option(min=1, max=200)] = 10,
     max_output_tokens: Annotated[int, typer.Option(min=256, max=8000)] = 4000,
+    min_source_prose: Annotated[int, typer.Option(
+        min=0, max=20000, help="Characters of full sentences a web source needs to count; 0 counts any text")] = 1200,
     auto_approve: bool = False,
 ) -> None:
     """Research a new question using explicitly selected live APIs (credits may be required)."""
@@ -112,6 +114,7 @@ def run(
         settings.limits.fetch_requests = max_fetch_calls
         settings.limits.candidate_pool = candidate_pool
         settings.limits.max_output_tokens = max_output_tokens
+        settings.limits.min_source_prose = min_source_prose
         root = workspace()
         target = make_run(root, ResearchBrief(question=question, audience=audience), mode, settings, input)
         typer.echo(f"Created live run: {target.name}")

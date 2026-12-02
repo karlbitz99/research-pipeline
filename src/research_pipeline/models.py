@@ -24,6 +24,7 @@ class Limits(Record):
     max_output_tokens: int = Field(default=2000, ge=256, le=8000)
     context_chars: int = Field(default=60000, ge=4000, le=200000)
     source_chars: int = Field(default=6000, ge=1000, le=16000)
+    min_source_prose: int = Field(default=1200, ge=0, le=20000)
     download_bytes: int = Field(default=10_000_000, ge=1024, le=50_000_000)
 
 
@@ -67,6 +68,9 @@ class Source(Record):
     selected_segments: int = 0
     text_sha256: str | None = None
     duplicate_of: str | None = None
+    prose_chars: int = 0
+    quality: Literal["ok", "thin"] = "ok"
+    pinned_segments: list[str] = Field(default_factory=list)
 
 
 class SourceInventory(Record):
@@ -85,6 +89,7 @@ class CoverageAssessment(Record):
     fetch_requests_used: int
     fetch_request_limit: int
     candidate_count: int
+    thin_sources: int = 0
     sufficient: bool
     synthetic: bool = False
     issues: list[str]
@@ -139,6 +144,18 @@ class Passage(Record):
 
 class Passages(Record):
     passages: list[Passage]
+
+
+class PassageGroup(Record):
+    """What the model sees of one source: each passage is [passage_id, text], in reading order."""
+    source_id: str
+    title: str
+    host: str
+    passages: list[tuple[str, str]]
+
+
+class PassageGroups(Record):
+    sources: list[PassageGroup]
 
 
 class EvidenceSelection(Record):

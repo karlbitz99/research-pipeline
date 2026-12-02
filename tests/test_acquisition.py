@@ -16,13 +16,13 @@ from research_pipeline.storage import PipelineError, read_json, write_json
 
 
 def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), budget=8,
-                target=3, same_host=False, repeats=False):
+                target=3, same_host=False, repeats=False, min_prose=0, paragraphs=None):
     payload = read_json(workspace / "fixtures/architecture.json")
     original = payload["sources"]
     payload["sources"] = [{
         "url": f"https://{'one.example.org' if same_host else f'source{index}.org'}/doc{index}",
         "title": f"LangGraph and ICM research source {index}",
-        "paragraphs": (["Identical source content."] if repeats else
+        "paragraphs": (paragraphs[index] if paragraphs else ["Identical source content."] if repeats else
                        [f"Distinct research source {index}: inspectable context, routing, and evidence."]),
     } for index in range(count)]
     payload["facts"] = []
@@ -50,6 +50,7 @@ def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), bu
     monkeypatch.setattr("research_pipeline.adapters.time.sleep", lambda delay: None)
     settings = Settings()
     settings.limits.target_sources, settings.limits.fetch_requests = target, budget
+    settings.limits.min_source_prose = min_prose  # The stand-in sources are one line long.
     path = make_run(workspace, ResearchBrief(question=payload["question"]), "live", settings)
     runtime = Runtime(workspace, path)
     runtime.execute()
@@ -187,6 +188,7 @@ def test_derivation_inherits_scope_rebases_cache_counts_and_keeps_source_untouch
     original = (runtime.run / "manifest.json").read_bytes()
     settings = Settings()
     settings.limits.target_sources = 3
+    settings.limits.min_source_prose = 0
     derived = derive_run(workspace, runtime.run, settings, ("provided.md", b"An explicit local document with additional research text."))
     copied = Runtime(workspace, derived)
     copied.execute()
@@ -293,3 +295,135 @@ def test_legacy_runtime_integrity_is_verified(monkeypatch):
     monkeypatch.setattr(engine, "implementation_hash", lambda: "damaged")
     with pytest.raises(PipelineError, match="integrity"):
         legacy_module()
+
+
+def candidate(index, title, *, host=None, query="", snippet="", **values):
+    from research_pipeline.engine import source_id
+    from research_pipeline.models import Source
+    url = f"https://{host or f'site{index}.org'}/doc{index}"
+    return Source(id=source_id(url), title=title, kind="web", location=url, snippet=snippet,
+                  discovery_queries=[query] if query else [], **values)
+
+
+def test_followup_finds_lead_old_reserves_and_every_query_is_represented():
+    from research_pipeline.acquisition import rank_followup
+    first, second = "memory techniques among singers", "formula density comparison"
+    reserves = [candidate(1, "A reserve the reviewer ranked first"),
+                candidate(2, "A reserve the reviewer ranked second")]
+    found = [candidate(3, "Unrelated page", query=first),
+             candidate(4, "Memory techniques of epic singers", query=first),
+             candidate(5, "Formula density: a comparison", query=second)]
+    ordered = rank_followup(found, reserves, [first, second], [], 10)
+    assert ordered == [found[1], found[2], found[0], *reserves]
+    assert "matches 3 of 4" in found[1].rank_reason
+    assert rank_followup(found, reserves, [first, second], [], 2) == [found[1], found[2]]
+    assert rank_followup([], reserves[::-1], [], [], 10) == reserves[::-1]
+
+
+def test_followup_moves_hosts_that_refused_access_to_the_end():
+    from research_pipeline.acquisition import rank_followup
+    refused = candidate(1, "Refused", host="closed.org", status="unavailable", failure_kind="access_denied")
+    found = [candidate(2, "Matching topic page", host="closed.org", query="matching topic"),
+             candidate(3, "Other", query="matching topic")]
+    reserve = candidate(4, "Reserve")
+    assert rank_followup(found, [reserve], ["matching topic"], [refused], 10) == [found[1], reserve, found[0]]
+
+
+def test_likely_copies_are_fallbacks_rather_than_selected_sources():
+    from research_pipeline.acquisition import pair_copies, same_work, select_initial
+    snippet = "The same forty-character snippet appears on both of these sites."
+    original = candidate(1, "An essay about epic singers", snippet=snippet)
+    copy = candidate(2, "Essay archive", snippet=snippet)
+    other = candidate(3, "Something else entirely")
+    ordered = pair_copies([original, other, copy])
+    assert ordered == [original, copy, other]
+    assert copy.rank_reason.startswith(f"Possible copy of {original.id}")
+    assert select_initial(ordered, 2) == ([original, other], [copy])
+    assert same_work(candidate(4, "Memory in Oral Traditions: The Psychology"),
+                     candidate(5, "Memory in oral traditions - the psychology"))
+    assert not same_work(candidate(6, "A long annual report, part 1"), candidate(7, "A long annual report, part 2"))
+    assert not same_work(candidate(8, "One book title, many sections", host="a.org"),
+                         candidate(9, "One book title, many sections", host="a.org"))
+
+
+@pytest.mark.parametrize("blocked,expected", [((), [0, 2, 3]), ((0,), [0, 2, 3, 1])])
+def test_read_downloads_a_copy_only_when_the_original_failed(workspace, monkeypatch, blocked, expected):
+    from research_pipeline import engine
+    monkeypatch.setattr(engine, "same_work", lambda a, b: {a.title[-1], b.title[-1]} == {"0", "1"})
+    monkeypatch.setattr("research_pipeline.acquisition.same_work", engine.same_work)
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, count=4, blocked=blocked)
+    assert calls == expected
+    inventory = read_json(runtime.run / "03_read/sources.json")
+    assert [source["title"][-1] for source in inventory["candidates"]] == ([] if blocked else ["1"])
+
+
+BANNER = ["Skip to main content. This site uses cookies to improve your experience. "
+          "By continuing you agree to our cookie policy and terms of use."]
+
+
+def prose(index):
+    return [f"Source {index} paragraph {n} explains how inspectable routing and context help. " * 4
+            for n in range(5)]
+
+
+def test_prose_is_measured_in_full_sentences_and_in_scripts_without_spaces():
+    from research_pipeline.acquisition import prose_chars
+    assert prose_chars("Home About Contact Login Search Menu Privacy Terms Help") == 0
+    assert prose_chars("Rubin, D. C. 1995. Oxford. ISBN 0195082117.") == 0
+    sentence = "This is a complete sentence with more than eight words in it."
+    assert prose_chars(f"{sentence} Menu. {sentence}") == 2 * len(sentence)
+    assert prose_chars("研究者は同じ歌の異なる演奏を比較して記録した。これは短い。") >= 20
+
+
+def test_thin_pages_do_not_count_and_read_moves_to_the_next_reserve(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, count=5, min_prose=1200,
+                                    paragraphs=[prose(0), BANNER, prose(2), prose(3), prose(4)])
+    assert calls == [0, 1, 2, 3]
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert (coverage["usable_sources"], coverage["thin_sources"], coverage["sufficient"]) == (3, 1, True)
+    assert any("does not count" in issue for issue in coverage["issues"])
+    sources = read_json(runtime.run / "03_read/sources.json")["sources"]
+    assert [source["quality"] for source in sources] == ["ok", "thin", "ok", "ok"]
+    # Editing the label cannot bypass the measurement.
+    sources_path = runtime.run / "03_read/sources.json"
+    data = read_json(sources_path)
+    data["sources"][1]["quality"] = "ok"
+    write_json(sources_path, data)
+    runtime.validate("03_read")
+    assert read_json(sources_path)["sources"][1]["quality"] == "thin"
+    runtime.execute(resume=True, auto_approve=True)
+    copied = replay(workspace, runtime.run)
+    assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+
+
+def test_only_thin_sources_need_an_explicit_reason(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, count=1, target=1, min_prose=1200, paragraphs=[BANNER])
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        runtime.execute(resume=True)
+    runtime.review_coverage("continue_limited", "This short notice is itself the subject of the question.")
+    runtime.execute(resume=True)
+    assert runtime.manifest.pending_stage == "04_evidence"
+
+
+def test_a_supplied_document_counts_at_any_length(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, count=1, target=1, min_prose=1200, paragraphs=[BANNER])
+    settings = Settings()
+    settings.limits.target_sources = 1
+    copied = Runtime(workspace, derive_run(workspace, runtime.run, settings, ("note.md", b"A short note.")))
+    copied.execute()
+    copied.execute(resume=True)
+    assert read_json(copied.run / "03_read/coverage.json")["sufficient"]
+
+
+def test_followup_reads_one_source_per_query_without_raising_the_target(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch)
+    assert calls == [0, 1, 2]
+    runtime.execute(resume=True)
+    path = runtime.run / "04_evidence/evidence.json"
+    write_json(path, read_json(path) | {"followup_queries": ["first follow-up", "second follow-up"]})
+    runtime.execute(resume=True)
+    assert runtime.manifest.pending_stage == "02_discover"
+    runtime.execute(resume=True)
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert calls == [0, 1, 2, 3, 4]
+    assert coverage["usable_sources"] == 5 and coverage["target_sources"] == 4

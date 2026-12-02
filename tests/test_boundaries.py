@@ -28,7 +28,7 @@ from research_pipeline.sources import (
     extract,
     fetch_public,
     public_addresses,
-    select_segments,
+    select_text,
 )
 from research_pipeline.storage import PipelineError, scrub, within
 from research_pipeline.validation import citation_issues, evidence_issues
@@ -119,8 +119,8 @@ def test_empty_pdf_and_bad_pdf_have_actionable_errors():
 
 def test_markdown_extraction_and_lexical_selection_preserve_locations():
     segments = extract(b"Unrelated passage.\n\nTrees shade streets.\n\nAnother passage.", "text/markdown")
-    selected = select_segments(segments, "trees streets", 25)
-    assert selected[0].id == "p1-b2"
+    selected = select_text({"S": segments}, "trees streets", 25, 25, lambda _, s: len(s.text), {})["S"]
+    assert [segment.id for segment in selected] == ["p1-b2"]
     assert selected[0].text == "Trees shade streets."
 
 

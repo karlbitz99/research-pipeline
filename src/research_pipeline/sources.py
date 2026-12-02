@@ -4,9 +4,12 @@ import base64
 import http.client
 import io
 import ipaddress
+import math
 import re
 import socket
 import ssl
+from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -174,19 +177,71 @@ def extract(body: bytes, content_type: str, filename: str = "") -> list[Segment]
     return segments
 
 
-def select_segments(segments: list[Segment], question: str, max_chars: int) -> list[Segment]:
-    """Simple lexical selection, kept visible and replaceable for learning."""
-    stopwords = {"the", "and", "for", "with", "what", "when", "how", "does", "are", "can"}
-    terms = set(re.findall(r"[a-z]{3,}", question.lower())) - stopwords
-    ranked = sorted(enumerate(segments), key=lambda pair: (
-        -len(terms & set(re.findall(r"[a-z]{3,}", pair[1].text.lower()))), pair[0]
-    ))
-    selected, size = [], 0
-    for index, segment in ranked:
-        if size + len(segment.text) <= max_chars:
-            selected.append((index, segment))
-            size += len(segment.text)
-    return [segment for _, segment in sorted(selected)]
+STOPWORDS = set(
+    "the and for with what when how does are can that this from they their them was were has have "
+    "had not but its into than then which who whom whose there these those such also may more most "
+    "between about where while other some same only over under within".split()
+)
+
+
+def words(text: str) -> list[str]:
+    return [word for word in re.findall(r"[^\W_]{3,}", text.lower()) if word not in STOPWORDS]
+
+
+def relevance(texts: list[str], question: str) -> list[float]:
+    """BM25: a rare question word counts for more than one that appears in most passages."""
+    counts = [Counter(words(text)) for text in texts]
+    lengths = [sum(count.values()) for count in counts]
+    average = sum(lengths) / len(lengths) if any(lengths) else 1
+    weights = {}
+    for word in dict.fromkeys(words(question)):
+        found = sum(word in count for count in counts)
+        weights[word] = math.log(1 + (len(texts) - found + 0.5) / (found + 0.5))
+    # Rounding keeps ties, and so replays, independent of the machine's last float digit.
+    return [round(sum(
+        weight * count[word] * 2.2 / (count[word] + 1.2 * (0.25 + 0.75 * length / average))
+        for word, weight in weights.items() if count[word]
+    ), 6) for count, length in zip(counts, lengths)]
+
+
+def select_text(sources: dict[str, list[Segment]], question: str, room: int, per_source: int,
+                cost: Callable[[str, Segment], int], keep: dict[str, set[str]]) -> dict[str, list[Segment]]:
+    """Share one prompt budget across sources, keeping each segment whole and in order.
+
+    Kept segments and each source's best segment come first. Half the room, at most `per_source`
+    each, is then split evenly, and the rest goes to the best remaining segments of any source.
+    Word matching cannot find a passage that makes the point in different words.
+    """
+    entries = [(source, index, segment) for source, segments in sources.items()
+               for index, segment in enumerate(segments)]
+    if not entries:
+        return {}
+    sizes = {(source, index): cost(source, segment) for source, index, segment in entries}
+    scores = relevance([segment.text for *_, segment in entries], question)
+    # On ties earlier segments lead, so that no single source takes all the room.
+    ranked = [entry for _, entry in sorted(zip(scores, entries), key=lambda pair: (-pair[0], pair[1][1]))]
+    chosen = {(source, index) for source, index, segment in entries if segment.id in keep.get(source, set())}
+    for source in sources:
+        if not any(item[0] == source for item in chosen):
+            chosen.add(next(entry[:2] for entry in ranked if entry[0] == source))
+    spent = {source: sum(sizes[item] for item in chosen if item[0] == source) for source in sources}
+    used = sum(spent.values())
+    if used > room:
+        raise PipelineError(
+            f"The source text that must be included needs {used:,} characters, but the Evidence "
+            f"prompt has room for {max(room, 0):,}. Pin fewer segments or use fewer sources."
+        )
+    share = min(per_source, room // (2 * len(sources)))
+    for limited in (True, False):
+        for source, index, _ in ranked:
+            size = sizes[source, index]
+            if (source, index) not in chosen and used + size <= room and (
+                    not limited or spent[source] + size <= share):
+                chosen.add((source, index))
+                spent[source] += size
+                used += size
+    return {source: [segment for index, segment in enumerate(segments) if (source, index) in chosen]
+            for source, segments in sources.items()}
 
 
 def content_type_for(path: Path) -> str:

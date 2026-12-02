@@ -16,7 +16,16 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from .acquisition import FetchBudgetExceeded, assess_coverage, classify_failure, rank_candidates
+from .acquisition import (
+    FetchBudgetExceeded,
+    assess_coverage,
+    classify_failure,
+    prose_chars,
+    rank_candidates,
+    rank_followup,
+    same_work,
+    select_initial,
+)
 from .adapters import FixtureClient, LiveClient, Recorder, source_id
 from .context import bundle, messages
 from .models import (
@@ -42,13 +51,15 @@ from .reporting import (
     compose,
     composition_issues,
     empty_report,
+    group_passages,
     passages_for,
+    prompt_chars,
     provenance,
     report_issues,
     resolve_selections,
     selection_issues,
 )
-from .sources import canonical_url, content_type_for, extract, select_segments
+from .sources import canonical_url, content_type_for, extract, select_text
 from .storage import (
     PipelineError,
     canonical,
@@ -63,6 +74,10 @@ from .storage import (
 )
 from .validation import CITATION, evidence_issues
 
+# Read sizes source text to fit the Evidence prompt, before that prompt exists. These leave room
+# for the instructions and coverage record, and for each source's heading and coverage note.
+EVIDENCE_OVERHEAD, SOURCE_OVERHEAD = 8000, 400
+
 
 class GraphState(TypedDict, total=False):
     entry_stage: str
@@ -73,6 +88,7 @@ class GraphState(TypedDict, total=False):
     semantic_round: int
     acquisition_round: int
     desired_usable_sources: int
+    reading_goal: int
 
 
 def stage_name(value: str) -> str:
@@ -131,7 +147,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=3, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=4, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -367,12 +383,17 @@ class Runtime:
                 else:
                     pool[source.id] = source
         locals_ = [source for source in pool.values() if source.kind == "local"]
-        web = rank_candidates([source for source in pool.values() if source.kind == "web"],
-                              plan.question, limits.candidate_pool)
+        web = [source for source in pool.values() if source.kind == "web"]
+        if prior:
+            reserve_ids = {source.id for source in inventory.candidates}
+            web = rank_followup([s for s in web if s.id not in reserve_ids],
+                                [s for s in web if s.id in reserve_ids],
+                                queries or [], inventory.sources, limits.candidate_pool)
+        else:
+            web = rank_candidates(web, plan.question, limits.candidate_pool)
         candidates = (locals_ + web)[:max(0, limits.candidate_pool - len(inventory.sources))]
         if not prior:
-            inventory.sources = candidates[:limits.target_sources]
-            candidates = candidates[limits.target_sources:]
+            inventory.sources, candidates = select_initial(candidates, limits.target_sources)
         inventory.candidates = candidates
         if len(self.brief.inputs) > limits.sources:
             inventory.notes.append("Some local inputs were omitted by the source limit.")
@@ -385,6 +406,7 @@ class Runtime:
         target = min(state.get("desired_usable_sources", limits.target_sources), limits.sources)
         prior = self.latest_review("03_read") if state.get("round", 0) else None
         queue = [*inventory.sources, *inventory.candidates]
+        reserves = {source.id for source in inventory.candidates}
         catalog, seen = [], set()
         inventory.sources = catalog
         for source in queue:
@@ -399,6 +421,9 @@ class Runtime:
                 catalog.append(source)
                 seen.add(source.id)
                 continue
+            if source.id in reserves and any(item.status in {"read", "partial"} and same_work(source, item)
+                                             for item in catalog):
+                continue  # A copy of a work already read stays in reserve and costs no download.
             before_fetch = self.manifest.usage.fetch_requests
             try:
                 if source.kind == "local":
@@ -442,7 +467,8 @@ class Runtime:
             self.refresh_documents(target)
             coverage = read_record(self.path("03_read/coverage.json"), CoverageAssessment)
             # All originally approved candidates are tried before deciding whether reserves are needed.
-            if coverage.sufficient:
+            # A follow-up also aims for one source per query, without raising the approval target.
+            if coverage.sufficient and coverage.usable_sources >= state.get("reading_goal", 0):
                 break
         inventory.candidates = [item for item in queue if item.id not in seen]
         inventory.notes = list(dict.fromkeys(inventory.notes))
@@ -452,7 +478,9 @@ class Runtime:
     def refresh_documents(self, target: int | None = None) -> Documents:
         inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
         self.validate_inventory(inventory)
-        documents = []
+        plan = read_record(self.path("01_scope/plan.json"), ResearchPlan)
+        limits = self.manifest.settings.limits
+        texts: dict[str, list[Segment]] = {}
         content_hashes = {}
         for source in inventory.sources:
             if source.status not in {"read", "partial", "duplicate"}:
@@ -472,23 +500,42 @@ class Runtime:
                 source.selected_segments = 0
                 continue
             content_hashes[source.text_sha256] = source.id
-            plan = read_record(self.path("01_scope/plan.json"), ResearchPlan)
-            selected = select_segments(segments, plan.question,
-                                       self.manifest.settings.limits.source_chars)
-            omitted = len(segments) - len(selected)
+            source.prose_chars = prose_chars(" ".join(segment.text for segment in segments))
+            # Documents the user supplied and authored fixtures count at any length.
+            source.quality = "ok" if (
+                source.kind == "local" or self.manifest.fixture
+                or source.prose_chars >= limits.min_source_prose
+            ) else "thin"
+            unknown = set(source.pinned_segments) - {segment.id for segment in segments}
+            if unknown:
+                raise PipelineError(f"{source.id} pins unknown segments: {', '.join(sorted(unknown))}.")
+            texts[source.id] = segments
+        previous_evidence = self.previous_evidence()
+        read = [source for source in inventory.sources if source.id in texts]
+        # Approved quotations must stay available, or a follow-up could not validate them.
+        keep = {source.id: {*source.pinned_segments, *(
+            item.segment_id for item in previous_evidence.items if item.source_id == source.id
+        )} for source in read}
+        room = (limits.context_chars - EVIDENCE_OVERHEAD - len(canonical(plan.model_dump()))
+                - len(canonical(previous_evidence.model_dump()))
+                - sum(SOURCE_OVERHEAD + len(canonical(source.title)) * 2 for source in read))
+        selection = select_text(texts, plan.question, room, limits.source_chars, prompt_chars, keep)
+        documents = []
+        for source in read:
+            omitted = len(texts[source.id]) - len(selection[source.id])
             source.status = "partial" if omitted else "read"
-            source.selected_segments = len(selected)
+            source.selected_segments = len(selection[source.id])
             source.duplicate_of, source.failure_kind = None, None
             source.note = f"{omitted} segments omitted by lexical context selection." if omitted else ""
-            documents.append(Document(source=source, segments=selected, omitted_segments=omitted))
+            documents.append(Document(source=source, segments=selection[source.id], omitted_segments=omitted))
         result = Documents(documents=documents)
         write_json(self.path("03_read/documents.json"), result)
         write_json(self.path("03_read/sources.json"), inventory)
         coverage_path = self.path("03_read/coverage.json")
         previous = read_record(coverage_path, CoverageAssessment) if coverage_path.exists() else None
-        coverage = assess_coverage(inventory, result, self.manifest.settings.limits,
+        coverage = assess_coverage(inventory, result, limits,
                                    target or (previous.target_sources if previous else
-                                              self.manifest.settings.limits.target_sources),
+                                              limits.target_sources),
                                    self.request_count("fetch_requests"), previous,
                                    synthetic=bool(self.manifest.fixture))
         write_json(coverage_path, coverage)
@@ -521,7 +568,7 @@ class Runtime:
         if coverage.decision == "find_more":
             if not self.can_find_more():
                 raise PipelineError("No source-recovery round or download/search budget remains. Add a document or review limited coverage.")
-        elif not coverage.usable_sources:
+        elif not coverage.usable_sources and not coverage.thin_sources:
             raise PipelineError("No usable source text exists. Add a document or find replacements before Evidence.")
         elif not coverage.sufficient and (coverage.decision != "continue_limited" or not coverage.reason.strip()):
             raise PipelineError("Coverage is below target. Find replacements, add a document, or explicitly accept limited coverage with a reason.")
@@ -536,32 +583,37 @@ class Runtime:
             raise PipelineError("Source coverage changed. Inspect it again before recording a decision.")
         if decision == "find_more" and not self.can_find_more():
             raise PipelineError("No recovery round or download/search budget remains.")
-        if decision == "continue_limited" and (not coverage.usable_sources or not reason.strip()):
+        readable = coverage.usable_sources + coverage.thin_sources
+        if decision == "continue_limited" and (not readable or not reason.strip()):
             raise PipelineError("At least one usable document and a reason are required to accept limited coverage.")
         data = coverage.model_dump()
         data.update(decision=decision, reason=reason.strip())
         write_json(path, CoverageAssessment.model_validate(data))
 
+    def previous_evidence(self) -> EvidenceSet:
+        event = next((r for r in reversed(self.manifest.reviews)
+                      if r.generation == self.manifest.generation and r.round < self.manifest.round
+                      and r.stage == "04_evidence"), None)
+        if not event:
+            return EvidenceSet(items=[], gaps=[], followup_queries=[])
+        relative = "04_evidence/evidence.json"
+        snapshot = self.path(f"{event.snapshot}/{relative}")
+        if digest(snapshot.read_bytes()) != event.after_hashes.get(relative):
+            raise PipelineError("Previous approved evidence snapshot failed its integrity check.")
+        return read_record(snapshot, EvidenceSet)
+
     def evidence(self, instructions: dict, state: GraphState) -> None:
         documents = read_record(self.path("03_read/documents.json"), Documents)
-        previous = EvidenceSet(items=[], gaps=[], followup_queries=[])
-        event = next((r for r in reversed(self.manifest.reviews)
-                      if r.generation == self.manifest.generation and r.round < state.get("round", 0)
-                      and r.stage == "04_evidence"), None)
-        if event:
-            relative = "04_evidence/evidence.json"
-            snapshot = self.path(f"{event.snapshot}/{relative}")
-            if digest(snapshot.read_bytes()) != event.after_hashes.get(relative):
-                raise PipelineError("Previous approved evidence snapshot failed its integrity check.")
-            previous = read_record(snapshot, EvidenceSet)
-            problems = evidence_issues(previous, documents)
-            if problems:
-                raise PipelineError("Previously approved evidence no longer matches: " + "; ".join(problems))
+        previous = self.previous_evidence()
+        problems = evidence_issues(previous, documents)
+        if problems:
+            raise PipelineError("Previously approved evidence no longer matches: " + "; ".join(problems))
         passages = passages_for(documents)
         passages.passages = [p for p in passages.passages if not any(
             item.source_id == p.source_id and item.segment_id == p.segment_id and
             item.excerpt in p.text for item in previous.items)]
-        write_json(self.path("04_evidence/passages.json"), passages)
+        write_json(self.path("04_evidence/passage_index.json"), passages)
+        write_json(self.path("04_evidence/passages.json"), group_passages(documents, passages))
         write_json(self.path("04_evidence/previous_evidence.json"), previous)
         result = self.model("04_evidence", instructions,
                             "Interpret up to six NEW passages by their passage_id. Do not generate quotations, "
@@ -747,10 +799,11 @@ class Runtime:
             ) and self.request_count("search_requests") < limits.search_requests and (
                 self.request_count("fetch_requests") < limits.fetch_requests
             ):
-                usable = len(read_record(self.path("03_read/documents.json"), Documents).documents)
+                usable = read_record(self.path("03_read/coverage.json"), CoverageAssessment).usable_sources
                 return {"next_stage": "02_discover", "round": round_ + 1,
                         "semantic_round": self.manifest.semantic_round + 1,
                         "desired_usable_sources": min(limits.sources, usable + 1),
+                        "reading_goal": min(limits.sources, usable + len(evidence.followup_queries)),
                         "followup_queries": evidence.followup_queries}
         index = STAGES.index(stage)
         return {"next_stage": STAGES[index + 1] if index < 5 else "export"}
@@ -939,7 +992,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=3, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=4, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

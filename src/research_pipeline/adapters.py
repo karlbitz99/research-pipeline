@@ -54,7 +54,7 @@ class FixtureClient:
     def search(self, request: dict) -> dict:
         return {"organic_results": [
             {"title": source["title"], "link": source["url"],
-             "snippet": "Synthetic discovery metadata; not evidence."}
+             "snippet": f"Synthetic discovery metadata for {source['title']}; not evidence."}
             for source in self.fixture["sources"]
         ]}
 
@@ -81,19 +81,18 @@ class FixtureClient:
                 selection_criteria=["Prefer primary sources in live research", "Expose limitations"],
             ).model_dump()
         elif stage == "04_evidence":
-            passages = artifacts["04_evidence/passages.json"]["passages"]
+            groups = artifacts["04_evidence/passages.json"]["sources"]
             items = []
             for fact in self.fixture["facts"]:
                 source = self.fixture["sources"][fact["source"]]
                 quote = source["paragraphs"][fact["paragraph"]]
-                for passage in passages:
-                    if passage["source_id"] == source_id(source["url"]) and quote in passage["text"]:
-                        items.append({
-                            "passage_id": passage["id"], "claim": fact["claim"],
-                            "kind": fact["kind"],
-                            "explanation": "Scripted teaching interpretation; requires human review.",
-                        })
-                        break
+                passage = next((pid for group in groups if group["source_id"] == source_id(source["url"])
+                                for pid, text in group["passages"] if quote in text), None)
+                if passage:
+                    items.append({
+                        "passage_id": passage, "claim": fact["claim"], "kind": fact["kind"],
+                        "explanation": "Scripted teaching interpretation; requires human review.",
+                    })
             result = {"new_items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
         elif stage == "05_draft":
             evidence = EvidenceSet.model_validate(artifacts["04_evidence/evidence.json"])

@@ -759,8 +759,10 @@ class Dashboard:
                     "evidence_sha256": digest(artifact), "usage": manifest.usage.model_dump(),
                     "note": "Reopened a failed saved Evidence review for explicit edits; no generation, approval, or external call.",
                 })
-            manifest.status, manifest.error = "awaiting_review", None
-            write_json(run / "manifest.json", manifest)
+            # Change only these values in the saved JSON. Writing the current RunManifest
+            # would add fields that an older pinned runtime refuses to load.
+            saved = read_json(run / "manifest.json")
+            write_json(run / "manifest.json", saved | {"status": "awaiting_review", "error": None})
 
     def evidence_validation(self, run: Path) -> dict | None:
         if not (run / "04_evidence/evidence.json").is_file():
@@ -855,9 +857,10 @@ class Dashboard:
             })
 
     def source_text(self, run: Path, authored: bool) -> dict[str, dict]:
-        """Measure saved text so a reviewer can spot cookie banners and catalogue stubs.
+        """Describe saved text so a reviewer can spot cookie banners and catalogue stubs.
 
-        This only warns. Coverage still counts any source with text as usable.
+        New runs record each source's quality, and coverage skips thin ones. Older runs count any
+        source with text as usable, so for them a length check only warns.
         """
         path = run / "03_read/documents.json"
         if not path.is_file():
@@ -868,12 +871,16 @@ class Dashboard:
             return {}
         output = {}
         for document in documents:
-            text = " ".join(segment["text"] for segment in document["segments"])
+            source, text = document["source"], " ".join(segment["text"] for segment in document["segments"])
+            measured = "quality" in source
             # Demo fixtures are deliberately brief, so length says nothing about them.
-            short = bool(text) and not authored and len(text) < SHORT_SOURCE_CHARS
-            output[document["source"]["id"]] = {
-                "characters": len(text), "segments": len(document["segments"]), "short": short,
-                "opening": text[:240] if short else "",
+            short = source["quality"] == "thin" if measured else (
+                bool(text) and not authored and len(text) < SHORT_SOURCE_CHARS)
+            output[source["id"]] = {
+                "characters": len(text), "short": short, "opening": text[:240] if short else "",
+                "usable": bool(text) and not (measured and short),
+                "selected": [segment["id"] for segment in document["segments"]],
+                "pinned": source.get("pinned_segments", []),
             }
         return output
 
@@ -951,16 +958,15 @@ class Dashboard:
         catalog = summary.get("sources", summary.get("inventory", {}))
         sources = catalog.get("sources", [])
         source_text = self.source_text(run, bool(manifest.fixture))
-        usable_ids = {source_id for source_id, text in source_text.items() if text["segments"]}
         target = manifest.settings.limits.target_sources
         if not guarded:
             target = min(3, manifest.settings.limits.sources)
             if manifest.fixture in {"architecture", "urban-trees"}:
                 target = min(target, len(read_json(self.root / f"fixtures/{manifest.fixture}.json")["sources"]))
-        counts = {"selected": len(sources), "usable": len(usable_ids), "target": target,
+        counts = {"selected": len(sources), "usable": sum(text["usable"] for text in source_text.values()), "target": target,
                   "unavailable": sum(s.get("status") in {"failed", "unavailable", "temporary_error", "unsupported"} for s in sources),
                   "access_denied": sum(s.get("http_status") == 403 or "HTTP 403" in s.get("note", "") for s in sources),
-                  "short": sum(text["short"] for text in source_text.values()),
+                  "readable": sum(bool(text["selected"]) for text in source_text.values()), "short": sum(text["short"] for text in source_text.values()),
                   "reserves": len(catalog.get("candidates", []))}
         limits = manifest.settings.limits
         can_recover = (guarded and manifest.status == "awaiting_review" and manifest.pending_stage == "03_read"

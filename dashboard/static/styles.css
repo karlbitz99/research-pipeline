@@ -24,3 +24,5 @@
 .review-controls{position:sticky;bottom:0;z-index:3;box-shadow:0 -6px 18px #172c4512}
 .source-opening{border-left:3px solid #e3c987;margin:8px 0 12px;padding:4px 0 4px 12px;font-size:13px;color:#4b5c6e;overflow-wrap:anywhere}
 .source-card .mono,.evidence-card .mono{font-size:11px}
+.source-marker.omitted{color:var(--amber)}
+.source-marker .button{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin-left:6px}

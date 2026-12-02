@@ -10,14 +10,14 @@ from pathlib import Path
 from .storage import PipelineError, read_json, write_json
 
 V1_HASH = "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a"
-
-
 V2_HASH = "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513"
+V3_HASH = "e4f91eae652ff8a6411f7829ef852bbe388b1b5a8ed6b7a917857ab4364ba0af"
+VERSIONS = {"v1": V1_HASH, "v2": V2_HASH, "v3": V3_HASH}
 
 
 def pinned_version(run: Path) -> str | None:
     recorded = read_json(run / "manifest.json").get("implementation_sha256")
-    return {V1_HASH: "v1", V2_HASH: "v2"}.get(recorded)
+    return next((version for version, hash_ in VERSIONS.items() if hash_ == recorded), None)
 
 
 def is_legacy(run: Path) -> bool:
@@ -25,10 +25,10 @@ def is_legacy(run: Path) -> bool:
 
 
 def legacy_module(version="v1"):
-    if version not in {"v1", "v2"}:
+    if version not in VERSIONS:
         raise PipelineError("Unknown trusted runtime version.")
     engine = import_module(f".legacy.{version}.engine", __package__)
-    if engine.implementation_hash() != {"v1": V1_HASH, "v2": V2_HASH}[version]:
+    if engine.implementation_hash() != VERSIONS[version]:
         raise PipelineError("The bundled legacy runtime failed its integrity check.")
     return engine
 
@@ -69,17 +69,23 @@ def legacy_runtime(workspace: Path, run: Path):
             except OldError as exc:
                 raise PipelineError(str(exc)) from exc
 
-        def validate(self, stage):
-            try:
-                return super().validate(stage)
-            except OldError as exc:
-                raise PipelineError(str(exc)) from exc
+    class TranslatedError(PipelineError, OldError):
+        """Both types: the old engine calls these methods too, and hides unknown errors."""
 
-        def check_upstream(self, stage):
+    def translated(name):
+        original = getattr(engine.Runtime, name)
+
+        def call(self, *args, **kwargs):
             try:
-                return super().check_upstream(stage)
+                return original(self, *args, **kwargs)
             except OldError as exc:
-                raise PipelineError(str(exc)) from exc
+                raise TranslatedError(str(exc)) from exc
+        return call
+
+    # Review steps the CLI and dashboard call directly. v1 has no coverage gate.
+    for name in ("validate", "check_upstream", "require_coverage_decision", "review_coverage"):
+        if hasattr(engine.Runtime, name):
+            setattr(CompatibleRuntime, name, translated(name))
 
     try:
         return CompatibleRuntime(workspace, run)
@@ -103,7 +109,7 @@ def legacy_rerun(workspace: Path, run: Path, stage: str, auto_approve=False,
     OldError = import_module(f".legacy.{version}.storage", __package__).PipelineError
     freeze_legacy_contracts(run, read_json(run / "manifest.json")["generation"] + 1, version)
     try:
-        if version == "v2":
+        if version != "v1":
             return engine.rerun(workspace, run, stage, auto_approve, max_model_calls, max_search_calls,
                                 max_output_tokens=max_output_tokens, **source_limits)
         if max_output_tokens is not None:
