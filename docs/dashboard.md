@@ -11,11 +11,16 @@ Draft, and Verify. The gold baton stays with the actual pending stage, even when
 select another stage to inspect its work. It travels forward when the workflow advances
 and returns to an earlier leg for follow-up discovery or a rerun. During review it waits
 in the exchange zone; **Approve & pass baton** validates the handoff and continues.
-Approval brings the track into view so you can watch the baton pass to the next leg.
+Approval brings the track into view so you can watch the baton pass, then takes you to the
+next stage's content, or to the error if the stage failed. Scrolling, clicking, or typing
+first keeps you where you are. The finish stays on the track, with the report just below.
 Failed work holds the baton at that leg until you resolve the issue. Only a completed
 run crosses the finish line.
 
-The counter shows approved stages, not elapsed time or a research-quality score.
+The counter shows approved stages, not elapsed time or a research-quality score. A
+follow-up reopens Discover, Read, and Evidence, and source recovery reopens Discover and
+Read, so the counter drops back. The track says when this happens; earlier approvals stay
+saved in the run's `reviews/` folder.
 On narrow screens the track scrolls horizontally to follow the baton; all six stage
 buttons remain available below it. Your system's reduced-motion setting disables baton
 travel and pulsing while retaining the current position and written status. No sounds,

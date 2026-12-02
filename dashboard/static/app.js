@@ -12,6 +12,7 @@ let reportVersion = "revised";
 let detailTicket = 0, artifactTicket = 0, activeJob = null, toastTimer = null;
 let lastRelay = null;
 let relayScrollLeft = 0;
+let followHandoff = false;
 const relayMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function el(tag, attrs = {}, ...children) {
@@ -77,13 +78,13 @@ function navigateAway() {
 function showNew() {
   if (!navigateAway()) return;
   selected = current = artifact = activeJob = null;
-  editing = dirty = false; detailTicket++; artifactTicket++;
+  editing = dirty = followHandoff = false; detailTicket++; artifactTicket++;
   history.replaceState(null, "", "#new"); renderRuns(); renderComposer();
   window.scrollTo({top: 0, behavior: "instant"});
 }
 async function chooseRun(id) {
   if (!navigateAway()) return;
-  selected = id; current = artifact = null; editing = dirty = false;
+  selected = id; current = artifact = null; editing = dirty = followHandoff = false;
   artifactTicket++; const ticket = ++detailTicket;
   history.replaceState(null, "", `#run=${encodeURIComponent(id)}`); renderRuns();
   $("#workspace").replaceChildren(el("div", {class: "empty"}, el("span", {class: "status-spinner"}), el("p", {}, "Opening saved research…")));
@@ -136,7 +137,7 @@ function relayBoard() {
     el("div", {class: "relay-scoreboard"},
       el("div", {class: "relay-live", role: "status", "aria-live": "polite", "aria-atomic": "true"},
         el("span", {class: "eyebrow", id: "relay-kicker"}, "THE RESEARCH RELAY"),
-        el("h2", {id: "relay-title"}), el("p", {id: "relay-detail"})),
+        el("h2", {id: "relay-title"}), el("p", {id: "relay-detail"}), el("p", {id: "relay-lap", class: "relay-lap"})),
       el("div", {class: "relay-progress", role: "progressbar", "aria-label": "Approved research legs", "aria-valuemin": "0", "aria-valuemax": "6"},
         el("strong", {id: "relay-approved"}, "0"), el("span", {}, "/ 6", el("small", {}, "LEGS APPROVED")))),
     el("div", {class: "relay-scroll", tabindex: "0", role: "region", "aria-label": "Six-leg relay track; scroll horizontally on a small screen"},
@@ -155,8 +156,9 @@ function paintRelay(data) {
   const motion = ResearchRelay.presentation(previous, next, relayMotion.matches), pass = motion.pass;
   const changedRun = previous?.runId !== next.runId;
   board.dataset.phase = next.phase;
+  board.classList.toggle("compact", Boolean(data));
   course.dataset.leg = String(next.leg);
-  for (const [id, value] of [["relay-title", next.title], ["relay-detail", next.detail],
+  for (const [id, value] of [["relay-title", next.title], ["relay-detail", next.detail], ["relay-lap", next.lap || ""],
     ["relay-approved", String(next.approved)], ["relay-kicker", next.phase === "preview" ? "YOUR QUESTION, IN GOOD HANDS" : next.phase === "complete" ? "RELAY COMPLETE" : `LEG ${String(next.leg + 1).padStart(2, "0")} / 06 · ${next.phase === "review" ? "EXCHANGE ZONE" : ["failed", "interrupted"].includes(next.phase) ? "BATON HELD" : next.phase === "queued" ? "WAITING TO START" : "ON THE TRACK"}`]]) {
     const node = $(`#${id}`);
     if (node.textContent !== value) node.textContent = value;
@@ -169,7 +171,7 @@ function paintRelay(data) {
     node.classList.toggle("leg-approved", data?.stages[i]?.status === "complete");
   });
   const event = $("#relay-event");
-  if (pass) event.textContent = pass === "return" ? `Back to ${stageNames[next.leg]} · another look, stronger evidence.` : pass === "finish" ? "Final handoff approved. A question, carried all the way." : `${stageNames[previous.leg]} to ${stageNames[next.leg]} · baton passed.`;
+  if (pass) event.textContent = pass === "return" ? `Back to ${stageNames[next.leg]} · another look for evidence.` : pass === "finish" ? "Final handoff approved. A question, carried all the way." : `${stageNames[previous.leg]} to ${stageNames[next.leg]} · baton passed.`;
   else if (changedRun || !previous) event.textContent = next.phase === "complete" ? "A question, carried all the way." : "Every stage carries the evidence further.";
   if (changedRun || pass || relayMotion.matches) baton.getAnimations().forEach(animation => animation.cancel());
   if (motion.animate && typeof baton.animate === "function") {
@@ -186,6 +188,22 @@ function paintRelay(data) {
   else board.querySelector(".relay-scroll").scrollTo({left: relayScrollLeft, behavior: "instant"});
   lastRelay = next;
 }
+// After an approval, show the pass, then bring the reader to what needs review next.
+// Call this once the panel is drawn: a shorter page would stop the scroll early.
+function followWork() {
+  if (!followHandoff || ["queued", "running"].includes(lastRelay.phase)) return;
+  if (lastRelay.phase === "complete") { followHandoff = false; return; }
+  const land = () => {
+    if (!followHandoff) return;
+    followHandoff = false;
+    ($(".run-error") || $(".stage-panel"))?.scrollIntoView({behavior: relayMotion.matches ? "instant" : "smooth", block: "start"});
+  };
+  const moving = $("#relay-baton").getAnimations().find(animation => animation.playState === "running");
+  if (moving) moving.finished.then(land, () => {}); else land();
+}
+// Readers who start moving on their own keep control of the page.
+for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
+  window.addEventListener(type, () => { followHandoff = false; }, {passive: true});
 function centerRelay(progress) {
   const course = $("#relay-course"), scroller = $("#relay-board .relay-scroll");
   if (!course || !scroller) return;
@@ -225,8 +243,8 @@ function renderComposer() {
   $("#workspace").replaceChildren(
     el("div", {class: "page-heading relay-hero"}, el("div", {}, el("span", {class: "eyebrow"}, "CURIOSITY HAS A RUNNING START"), el("h1", {}, "Big questions.", el("br"), el("em", {}, "Great handoffs.")), el("p", {class: "muted"}, "Take a question to the finish line. Follow the evidence, review each exchange, and bring home a report you can trace.")),
       el("div", {class: "relay-bib", "aria-hidden": "true"}, el("span", {}, "RESEARCH RELAY"), el("strong", {}, "06"), el("span", {}, "LEGS · ONE CLEARER ANSWER"))),
-    relayBoard(),
     el("div", {class: "composer card"}, form, aside),
+    relayBoard(),
     el("div", {class: "section-heading"}, el("h2", {}, "A practice lap. No keys needed."), el("span", {}, "Offline demos · real workflow · no API calls")),
     el("div", {class: "demo-grid"}, ...[["architecture", "⌘", "LangGraph + ICM", "When does a hybrid research workflow help?"], ["urban-trees", "♧", "Urban trees & summer heat", "Trace an environmental claim to its evidence."]].map(([fixture, symbol, title, description]) =>
       el("div", {class: "card demo-card"}, el("div", {class: "demo-symbol", "aria-hidden": "true"}, symbol), el("div", {}, el("h3", {}, title), el("p", {}, description)),
@@ -266,7 +284,6 @@ function renderRun() {
   const data = current, manifest = data.manifest, stage = data.stages[stageIndex];
   const runningJob = data.jobs.find(job => ["queued", "running"].includes(job.status));
   const failedJob = data.jobs.at(-1)?.status === "failed" ? data.jobs.at(-1) : null;
-  const completeCount = data.stages.filter(s => s.status === "complete").length;
   const counts = data.source_counts;
   const evidenceCount = data.summary.evidence?.items?.length || 0;
   const root = el("div", {},
@@ -288,7 +305,7 @@ function renderRun() {
       el("p", {}, "This saved run retains its original report generator. All new runs automatically use structured reports and source traceability. Create a copy to use the new generator with this approved Scope; later stages may need new model responses."),
       button("Create automated copy", () => confirmRerun(null, "guarded_copy"), "button small", busy || !!runningJob || !manifest.reviews.some(review => review.stage === "01_scope"))),
     (manifest.error || (failedJob && !runningJob && manifest.status !== "complete")) && el("div", {class: "notice red run-error", role: "alert"}, data.diagnostic?.message || manifest.error || failedJob.error),
-    relayBoard(), pipeline(data.stages), el("p", {class: "pipeline-note"}, `${completeCount} of 6 stages approved · ${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
+    relayBoard(), pipeline(data.stages), el("p", {class: "pipeline-note"}, `${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
     el("div", {class: "stats"}, ...[
       ["Usable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable${counts.short ? ` · ${counts.short} with little text` : ""}`], ["Evidence records", evidenceCount, data.evidence_validation ? quoteSummary(data.evidence_validation) : "awaiting quote checks"],
       [manifest.mode === "replay" ? "Saved responses reused" : "Model requests", manifest.mode === "replay" ? manifest.usage.cache_hits : manifest.usage.model_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.model_requests} max` : "no paid inference"],
@@ -306,6 +323,7 @@ function renderRun() {
   $("#workspace").replaceChildren(root);
   paintRelay(data);
   renderPanel();
+  followWork();
 }
 function changeTab(name) {
   if (!navigateAway()) return;
@@ -744,7 +762,8 @@ async function runAction(action, stage, options = {}) {
     const result = await api(`/api/runs/${encodeURIComponent(selected)}/actions`, {action, expected_review: current.review_token, ...(stage ? {stage} : {}), ...options,
       ...(options.coverage_decision ? {expected_coverage: current.summary.coverage?.assessment_signature} : {})});
     activeJob = result.job.id; artifact = null; editing = dirty = false;
-    if (action === "approve") $("#relay-board")?.scrollIntoView({behavior: relayMotion.matches ? "instant" : "smooth", block: "start"});
+    followHandoff = action === "approve";
+    if (followHandoff) $("#relay-board")?.scrollIntoView({behavior: relayMotion.matches ? "instant" : "smooth", block: "start"});
     toast(action === "pause" ? "Pause requested. The current stage will finish, then wait for review." : action === "reopen_evidence" ? "Reopening saved Evidence for review. No external calls will be made." : action === "restore_evidence" ? "Restoring approved records for review. Current candidates will be archived; no external calls will be made." : "Execution queued. Progress will update automatically.");
     await refresh(true);
   } catch (error) { toast(error.message, true); }

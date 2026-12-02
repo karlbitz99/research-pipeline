@@ -29,7 +29,14 @@ const ResearchRelay = (() => {
       interrupted: "Baton held safely. Execution stopped; inspect this leg and retry when ready.",
       ready: "On your marks. The next leg is ready.",
     }[phase];
-    return {runId: data.run_id, leg, phase, approved, title: `Baton at ${names[leg]}`, detail};
+    return {runId: data.run_id, leg, phase, approved, title: `Baton at ${names[leg]}`, detail, lap: lap(data, leg)};
+  }
+  // A follow-up reopens approved stages, so the count falls. Say why, or it reads as lost work.
+  function lap({manifest, guardrails}, leg) {
+    const followup = guardrails ? manifest.semantic_round > 0 : manifest.round > 0;
+    if (followup && leg >= 1 && leg <= 3) return "Follow-up lap: Discover, Read, and Evidence run again to look for more evidence, so the count drops back. Earlier approvals stay saved.";
+    if (manifest.acquisition_round > 0 && leg >= 1 && leg <= 2) return "Extra lap for sources: Discover and Read run again, so the count drops back. Earlier approvals stay saved.";
+    return "";
   }
   function handoff(previous, next, reducedMotion = false) {
     if (reducedMotion || !previous || !next.runId || previous.runId !== next.runId || previous.leg === next.leg) return null;

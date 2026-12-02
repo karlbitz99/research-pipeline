@@ -1,281 +1,299 @@
 # Research Relay
 
-**Pass the evidence.** Research Relay carries a question through six research legs,
-from Scope to Verify. The local dashboard brings the workflow onto a running track:
-a gold baton follows the active stage, waits for your review at each exchange, and
-crosses the finish line when all six handoffs are approved.
+**Pass the evidence.** Research Relay turns a question into a cited report in six stages.
+It pauses after each one so you can check, edit, and approve the work before it moves on.
 
-A local, inspectable research prototype that turns a question and optional PDF/Markdown
-documents into an evidence-backed report. **LangGraph controls execution; Interpretable
-Context Methodology (ICM) organizes scoped context and editable handoffs.** Hugging Face
-provides the live model integration, and SerpApi provides web discovery.
+It runs on your own computer, through a dashboard or the command line. Every finding in a
+report links back to an exact quote and the saved source it came from.
 
-**Status - 2 December 2026:** offline workflow, review/resume behavior, and replay are
-verified, with 171 tests passing. Source guardrails now retain reserve candidates, replace
-unreadable or nearly empty sources within bounded budgets, and pause for a coverage decision before Evidence. A local dashboard supports new questions, visible stage
-progress, editable review handoffs, and saved-run inspection. Hugging Face returned live
-Scope and Evidence responses, and SerpApi discovery and public source fetching succeeded.
-The pilot run has completed all six review gates and generated a live report after
-documented assistant corrections. Its model-review warnings and research limitations remain
-visible; this is not an independent evaluation of answer quality. Completed reports open
-as rendered Markdown. **Every new run now generates a structured main claim, cited supporting
-paragraphs, conclusion, references, and evidence trail automatically.** Python assembles
-formatting, quotations, source metadata, and a machine-readable `traceability.json`; the
-model supplies interpretation and cited prose. Existing runs keep their original runtime.
-The current pilot editorial revision remains available alongside its original output.
-See [report structure and traceability](docs/report-quality.md). See the original
-[live validation evidence](docs/live-validation.json) and the
-[Evidence failure investigation](docs/evidence-debug.md) and
-[source guardrail walkthrough](docs/source-guardrails.md). Citation failures now show the
-actual source passage and support reopening saved Evidence for correction; see the
-[quotation review incident](docs/evidence-review.md). A subsequent follow-up exposed
-regeneration of approved records; the dashboard now compares and restores approved Evidence
-while preserving new candidates. New runs also retain approved records automatically during
-follow-up. See the [follow-up investigation](docs/followup-evidence.md). The included synthetic examples
-are not fresh research or evidence of model quality.
+- **LangGraph** decides which stage runs next, where to pause, and how to resume.
+- **Interpretable Context Methodology (ICM)** decides what each stage reads and which files
+  it hands on.
+- **Hugging Face** provides the language model, and **SerpApi** provides web search.
 
-## Assignment coverage
+This is a learning project and a working prototype, not a finished research product. Read
+[What to trust](#what-to-trust) before relying on a report.
 
-| Requirement | Implementation and evidence |
-| --- | --- |
-| Investigate LangGraph architecture | Six-stage StateGraph, explicit routing, review interrupts, and SQLite checkpoints; [architecture](docs/architecture.md) |
-| Use Hugging Face | InferenceClient adapter with strict schemas and bounded retries; authenticated, schema-valid live Scope response verified |
-| Use the specified search engine | SerpApi Google Search adapter; account authentication and one real search verified on 1 December |
-| Use the attached ICM paper | Five-layer context hierarchy, Markdown stage contracts, scoped inputs, editable handoffs; [paper notes](docs/icm-paper-notes.md) |
-| Make the project reproducible | Python 3.11, uv lockfile, content hashes, saved requests/responses, review snapshots, and strict replay |
-| Support research across topics | Topic-independent live interfaces; architecture and urban-tree examples demonstrate the same workflow with synthetic data |
-| Prioritize learning and documentation | Guided exercises, glossary, decision log, evaluation rubric, and [submission/rehearsal guide](docs/submission-guide.md) |
+**Contents:** [Quick start](#quick-start-no-keys-needed) · [Dashboard](#the-dashboard) ·
+[How it works](#how-it-works) · [Live research](#live-research) ·
+[What to trust](#what-to-trust) · [Replay](#replay-and-rerun) ·
+[Project status](#project-status) · [Assignment](#assignment-coverage) ·
+[Development](#development) · [Documentation](#documentation)
 
-ICM satisfies the assignment's ICM/Obsidian/Graphify option. Reports also use standard
-Markdown links and can be opened in Obsidian without plugins. Graphify is outside this version.
+## Quick start: no keys needed
 
-## Quick start: no keys required
-
-Requires Python 3.11 and [uv](https://docs.astral.sh/uv/). From the repository root:
+You need Python 3.11 and [uv](https://docs.astral.sh/uv/). From the project folder:
 
 ```sh
 uv sync --locked --no-editable
-uv run --no-editable research demo
+uv run --no-editable python dashboard/server.py
 ```
 
-The demo prints a run ID and pauses after the scope stage. Open the file it prints,
-review or edit it, then advance with that same ID:
+Open **http://127.0.0.1:8765** and choose **Try demo**. The demos use the real workflow with
+scripted answers and made-up sources. They need no accounts and make no outside calls, but
+they can't research a new question. The first install downloads packages.
+
+To use the command line instead:
 
 ```sh
+uv run --no-editable research demo
 uv run --no-editable research status RUN_ID
 uv run --no-editable research review RUN_ID --approve
 ```
 
-Repeat for each stage. `--auto-approve` explicitly skips the manual pauses for a scripted
-demonstration; it does not bypass mechanical validation:
+The demo prints its run ID, the file to review, and the next command. Repeat the `review`
+command for each stage. Add `--topic urban-trees` for the second demo, or `--auto-approve`
+to skip the pauses.
 
-```sh
-uv run --no-editable research demo --auto-approve
-uv run --no-editable research demo --topic urban-trees --auto-approve
-```
+## The dashboard
 
-The fixture adapter supplies known responses instead of contacting a model or search API.
-It can demonstrate file edits and control flow but cannot research a new question.
+A gold baton on a running track shows which stage has the work. At each pause you can:
 
-## Research Relay dashboard
+1. **Read** the stage's output: the plan, sources, extracted text, evidence, draft, or audit.
+2. **Edit** it with **Edit handoff**, then **Validate & save**. Invalid edits are rejected.
+3. **Approve** it with **Approve & pass baton**. The next stage uses your edited files.
 
-After installing the locked dependencies, start the dashboard from the repository root:
+The baton can go back. If sources are too thin or the evidence has gaps, the run can return
+to Discover for another lap, and the track says so.
 
-```sh
-uv run --no-editable python dashboard/server.py
-```
+Uncheck **Pause for my review at each stage** to run automatically. It still stops if there
+are too few usable sources. Saved runs stay in the sidebar, and you can close the dashboard
+at a review and continue later.
 
-Open **http://127.0.0.1:8765**. Choose either clearly labeled offline demo to walk through
-the real graph without credentials. Each stage pauses for review by default.
+The dashboard is for one person on one computer. API keys stay on the local server. See the
+[dashboard guide](docs/dashboard.md) for a full walkthrough and troubleshooting.
 
-For arbitrary questions using your configured Hugging Face and SerpApi accounts:
-
-```sh
-uv run --env-file .env --no-editable python dashboard/server.py
-```
-
-Enter a question and audience, set request caps if needed, and select **Start research**.
-The dashboard shows saved runs, stage progress, sources, evidence, audit results, and the
-final report. Open an authoritative handoff to **Edit handoff**, **Validate & save**, then
-**Approve & continue**. Uncheck the review option before starting for automatic progression;
-**Pause after current stage** returns to guided review. Live requests may incur charges.
-
-Keys remain on the local server. This is a single-user loopback application; no hosting
-or additional web framework is required. Files remain under `runs/<run-id>/` and the CLI
-still works with the same checkpoints. See the [dashboard walkthrough](docs/dashboard.md)
-for a mentor demonstration, architecture details, and troubleshooting.
-
-## How the workflow works
+## How it works
 
 ```mermaid
 flowchart LR
     A[Scope] --> B[Discover]
     B --> C[Read]
-    C -->|Coverage reviewed| D[Evidence]
-    C -->|At most one source-recovery round| B
+    C -->|Enough sources, or limits accepted| D[Evidence]
+    C -->|Too few sources: one retry| B
     D --> E[Draft]
     E --> F[Verify]
-    F --> G[Export report]
-    D -->|At most one follow-up round| B
+    F --> G[Report]
+    D -->|Gaps found: one follow-up| B
 ```
 
-A review gate follows every stage. Read tries reserve candidates before pausing. Insufficient
-coverage requires finding replacements, adding a local document, or explicitly accepting
-limited coverage with a reason; no readable text blocks Evidence. One acquisition recovery
-round and one model-guided Evidence follow-up share the same request budgets. Remaining
-gaps stay visible in the report. New report layout and provenance are enforced in Python,
-not left to prompt compliance. Human review still evaluates whether citations support the
-wording. The new schemas have offline and mocked-live coverage; no paid live run has
-used the current version (schema 4) yet.
+| Stage | What happens | Who does it | Main file to review |
+| --- | --- | --- | --- |
+| 1. Scope | Splits the question into subquestions and searches | Model | `plan.json` |
+| 2. Discover | Searches, removes duplicates, ranks and selects sources | Python and SerpApi | `sources.json` |
+| 3. Read | Downloads sources, extracts text, checks coverage | Python | `sources.json`, `coverage.json`, `texts/` |
+| 4. Evidence | Chooses passages and says what each one shows | Model chooses, Python copies the quotes | `evidence.json` |
+| 5. Draft | Writes the argument from approved evidence | Model writes, Python adds layout and references | `draft.md` |
+| 6. Verify | Checks citations and quotes, then reviews support | Python checks, model reviews | `audit.json` |
 
-| Stage | Responsibility | Authoritative handoff |
+Both return loops share the run's request limits. Gaps that remain are listed in the report.
+
+### LangGraph and ICM together
+
+| | LangGraph | ICM |
 | --- | --- | --- |
-| 01 Scope | Turn the question into subquestions and search queries | `plan.json` |
-| 02 Discover | Search, deduplicate, and select candidate sources | `sources.json` |
-| 03 Read | Extract text with page/paragraph identifiers; record omissions | `sources.json`, `coverage.json`, and marked Markdown text |
-| 04 Evidence | Interpret passage IDs; code copies exact quotations and retains approved records | `evidence.json` |
-| 05 Draft | Structured synthesis; code renders cited sections, references, and source trails | `draft.md` |
-| 06 Verify | Check IDs/excerpts in Python and assess semantic support with the model | `audit.json` |
+| Question it answers | What runs next? | What should this stage see and produce? |
+| Where it lives | `src/research_pipeline/engine.py` | `IDENTITY.md`, `CONTEXT.md`, `stages/`, `references/` |
+| What it saves | Checkpoints, so a run can resume | Readable files, so a person can review |
 
-Fetching, parsing, deduplication, validation, and export are deterministic Python work.
-Live planning, interpretation, drafting, and semantic review use the model. This is a
-mostly structured workflow with bounded source recovery and one model-guided search loop.
+Each stage has a contract, `stages/<stage>/CONTEXT.md`. Its Inputs table is live
+configuration: the program reads it to decide what goes into that stage's prompt. At each
+approval, the program validates the files, records their hashes, and saves a snapshot.
 
-## How LangGraph and ICM fit together
+This is a **hybrid**. The ICM paper proposes folders and files as an alternative to an
+orchestration framework for suitable step-by-step work. This project uses ICM's context
+design alongside LangGraph. See [architecture](docs/architecture.md) and the
+[paper notes](docs/icm-paper-notes.md).
 
-ICM answers **what context should this stage receive, and what files should it produce?**
-LangGraph answers **which stage runs next, where should it pause, and how does it resume?**
+## Live research
 
-1. `IDENTITY.md` establishes the workspace and instruction/data boundary.
-2. Root `CONTEXT.md` explains task routing and conventions.
-3. Each numbered stage has a `CONTEXT.md` contract declaring its inputs, process, outputs,
-   and verification rules.
-4. `references/` holds stable policy and conventions.
-5. Each `runs/<run-id>/` directory holds that run's working artifacts.
+Live runs use your own accounts and **can cost money**.
 
-The loader reads declared inputs instead of passing the entire workspace to every call.
-At a review gate, the application reloads edited files, validates them, records their
-hashes, and snapshots them. LangGraph checkpoints preserve the control state separately.
-Generation and review occupy separate nodes because an interrupted node restarts on resume.
+1. Create a fine-grained Hugging Face token that can make calls to Inference Providers, and
+   get a SerpApi key. Check that both accounts have credit or quota.
+2. Save the keys with hidden prompts. They go into `.env`, which Git ignores:
 
-This is a **hybrid adaptation** of ICM. The paper proposes filesystem structure as an
-alternative to framework orchestration for suitable sequential work. This assignment
-uses its context design alongside LangGraph; folder renaming alone does not rewire the graph.
+   ```sh
+   uv run --no-editable python scripts/configure_keys.py
+   ```
 
-## Inspect and replay the submitted examples
+3. Check that the keys load. This sends no requests:
 
-- [Architecture walkthrough report](examples/architecture/report.md): the saved walkthrough
-  resumed from Scope, with edits to the plan and evidence before subsequent stages.
-- [Urban-tree example report](examples/urban-trees/report.md): the same interfaces with
-  fictional observations, illustrating inference, conflict, and missing evidence.
-- [Example provenance and replay notes](examples/README.md).
+   ```sh
+   uv run --env-file .env --no-editable research doctor
+   ```
 
-Both examples are synthetic, contain no account keys or user-uploaded documents, and
-were prepared through assistant automation. Review snapshots demonstrate the mechanics;
-they do not establish that the project owner has independently rehearsed the workflow.
+4. Start the dashboard with your keys:
 
-Strict replay checks code and dependency compatibility and never calls external APIs.
-The saved examples were produced with Python 3.11.8:
+   ```sh
+   uv run --env-file .env --no-editable python dashboard/server.py
+   ```
+
+Or start a live run from the command line. Add `--input /path/to/paper.pdf` to include a
+local PDF or Markdown file:
 
 ```sh
-uv sync --python 3.11.8 --locked --no-editable
-uv run --python 3.11.8 --no-editable python scripts/replay_example.py architecture
-uv run --python 3.11.8 --no-editable python scripts/replay_example.py urban-trees
+uv run --env-file .env --no-editable research run "Your question" --mode live
 ```
 
-Replay must produce a byte-identical report with zero external requests. Missing responses,
-changed code, or incompatible dependencies stop replay rather than falling back to live calls.
-To replay your own completed run, use `research replay RUN_ID`. Use `research rerun RUN_ID
---from 04` to regenerate an earlier stage and archive dependent outputs.
+Default limits for a new run:
 
-## Configure real research
+| Limit | Default |
+| --- | --- |
+| Model requests | 8 in the dashboard, 16 on the command line |
+| Search requests | 5 |
+| Download attempts | 8 |
+| Usable sources to aim for | 3 |
+| Sources processed at most | 8 |
+| Candidate sources kept | 10 |
+| Output tokens per model reply | 4,000 |
 
-Create a fine-grained Hugging Face token with **Make calls to Inference Providers**
-permission and obtain a SerpApi key. Confirm that the accounts have inference credits
-and search quota. Save them using hidden prompts in your own Terminal:
+Retries count toward these limits; saved responses do not. They cap requests, not spending,
+so your provider's bill is the final word. The default model is `Qwen/Qwen3-32B:deepinfra`.
+Set `HF_MODEL_ID` and `HF_PROVIDER` in `.env` to change it. See
+[live setup](docs/live-setup.md) for permissions, billing, and recovery.
+
+## What to trust
+
+**A verified citation means the quote is real, not that the claim is true.** Python checks
+that each quote appears exactly in the approved source text. It can't tell whether the quote
+supports the claim, or whether the source is reliable. That is your job at each review.
+
+Known weaknesses in the current version:
+
+- **Claims can drift from their quotes.** This has happened in live runs, and quotes can be
+  cut off mid-sentence. Compare each claim with its quote at the Evidence review.
+- **A follow-up can ignore its new sources** and wrongly list finished searches as not done.
+- **Drafts can overstate findings** or leave out approved evidence.
+- **Important text can be missed.** Passages are ranked by matching words, so one that makes
+  the point in different words can be left out. Read shows what was left out and lets you
+  add it.
+- **Two-column pages can be scrambled.** Check tables and reading order against the original.
+- **Source ranking is imperfect.** Popular articles can rank above research papers, and
+  references can lack authors and dates.
+- **Verify is not independent.** Its review uses the same model that wrote the draft.
+
+Not supported: scanned documents (OCR), audio, images, pages that need a login or
+JavaScript, paywalled text, several users at once, and web hosting.
+
+Most of these come from one closely reviewed live run and are listed, with likely fixes, in
+the [core fixes plan](docs/core-fixes-plan.md). Use the [evaluation rubric](docs/evaluation.md)
+to score a report yourself.
+
+## Replay and rerun
+
+Each run keeps its requests, responses, and your approved edits in `runs/<run-id>/`.
 
 ```sh
-uv run --no-editable python scripts/configure_keys.py
+uv run --no-editable research replay RUN_ID
+uv run --no-editable research rerun RUN_ID --from 04
+uv run --no-editable research upgrade RUN_ID
 ```
 
-The helper writes the ignored `.env` file with owner-only permissions and preserves
-model settings. Then let uv load the file for the command:
+- **Replay** rebuilds a finished run from saved responses only. It never calls outside
+  services, and it stops if a response is missing or the code or packages don't match.
+- **Rerun** regenerates one stage and everything after it, and archives the earlier output.
+  It can make paid calls on a live run, so load your keys with `--env-file .env`.
+- **Upgrade** copies an older run into the current version and keeps its approved Scope.
+
+Two finished examples are included: [architecture](examples/architecture/report.md) and
+[urban trees](examples/urban-trees/report.md). Both use made-up sources and were prepared
+with assistant automation. They show how the workflow behaves, not real findings. To check
+that they rebuild byte for byte:
 
 ```sh
-uv run --env-file .env --no-editable research doctor
-uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --target-sources 3 --max-sources 8 --max-fetch-calls 8 --max-search-calls 5 --max-model-calls 8
+uv run --no-editable python scripts/replay_example.py architecture
+uv run --no-editable python scripts/replay_example.py urban-trees
 ```
 
-Add `--input /path/to/paper.pdf` for a local PDF or Markdown document. The doctor checks
-presence only. A successful structured scope response verifies model/provider compatibility;
-a successful live search verifies SerpApi for that run. Inspect its manifest for the results.
-See [live setup](docs/live-setup.md) for account links, permissions, billing, and recovery.
-The current profile uses SDK provider `auto` with model `Qwen/Qwen3-32B:deepinfra`:
-the unified router handles the request, while the suffix pins DeepInfra. The first
-live Scope response succeeded after prepaid inference credits were added.
+They were recorded with Python 3.11.8. See the [example notes](examples/README.md).
 
-`.env` and run data are excluded from Git. The application itself does not load `.env`;
-the `uv run --env-file .env` flag does. Never add real credentials to the repository.
-New live CLI runs target 3 usable sources, with caps of 10 candidates, 8 distinct processed
-sources, 8 download attempts, 5 search attempts, and 16 model attempts; replies allow 4,000
-output tokens. The dashboard uses 8 model attempts. A retry consumes an attempt, and a
-saved cache hit does not. These are request limits; provider billing remains authoritative.
-See [source recovery and legacy runs](docs/source-guardrails.md) before continuing an old run.
+## Project status
 
-## Verify the repository
+As of 2 December 2026:
+
+- **Tests:** 172 Python tests and 25 dashboard progress tests pass. They use no keys and make
+  no paid calls.
+- **Live runs:** five have finished, two of them on the current version (schema 4).
+- **Quality:** not yet measured. In one schema 4 run, 8 of 9 approvals needed edits. In the
+  other, all 9 were approved without edits, and its report has not been independently checked.
+- **Next:** the fixes in the [core fixes plan](docs/core-fixes-plan.md). Steps 0 to 3 are built.
+  Step 4, checking each draft sentence against its evidence, is not started.
+
+## Assignment coverage
+
+This summary comes from the project's own notes. A line-by-line trace to the original
+assignment is still to be written.
+
+| Requirement | How it is met | Where to look |
+| --- | --- | --- |
+| Investigate LangGraph | Six-stage graph with explicit routing, review pauses, and SQLite checkpoints | [Architecture](docs/architecture.md) |
+| Use Hugging Face | Model client with strict schemas and limited retries, used in live runs | [Live setup](docs/live-setup.md) |
+| Use the specified search engine | SerpApi Google Search, used in live runs | [Source guardrails](docs/source-guardrails.md) |
+| Use the attached ICM paper | Layered context, stage contracts, and editable handoffs | [Paper notes](docs/icm-paper-notes.md) |
+| Make it reproducible | Locked packages, hashes, saved responses, and strict replay | [Replay](#replay-and-rerun) |
+| Support different topics | The same workflow for any text question, with two demo topics | [Examples](examples/README.md) |
+| Prioritize learning and documentation | Guided exercises, glossary, decision log, and rubric | [Documentation](#documentation) |
+
+ICM covers the assignment's ICM/Obsidian/Graphify choice. Reports are plain Markdown and
+also open in Obsidian. Graphify is not used.
+
+## Development
 
 ```sh
 uv run --no-editable pytest
 uv run --no-editable ruff check .
+node --test tests/test_relay.cjs
 uv run --no-editable python scripts/check_submission.py
 ```
 
-The submission check runs tests and lint, executes both offline topics, and checks report
-replay. It writes a local machine-readable result to `.checks/submission.json` and never
-selects live mode. See the [validation record](docs/validation.md) for observed results.
-The first installation requires downloads unless the pinned distributions are already cached.
+Node is optional. `check_submission.py` runs the tests and lint, completes both demos, and
+checks replay without live calls. It adds demo and replay runs to your `runs/` folder.
 
-## Limits and interpretation
+- **After editing Python in `src/`, rebuild** before using the CLI or dashboard:
 
-- Topic-independent interfaces do not guarantee a complete or correct answer to every topic.
-- Exact excerpt matching checks provenance within approved extracted text; it does not prove
-  a claim follows from that excerpt or that its source is reliable.
-- Word-based text selection (BM25) can omit passages that make the point in different words.
-  The Read gate shows what was left out and lets you add it. PDF tables and reading order may
-  need visual checking.
-- The check for thin pages measures full sentences, not relevance or truth.
-- Semantic review uses the same configured model as drafting and requires human judgment.
-- Public text sources are supported. OCR, audio/images, authenticated pages, JavaScript
-  rendering, paywall bypass, concurrency, and hosted deployment are outside this release.
-- The ICM paper's informal practitioner reports do not establish a measured quality benefit
-  for this Hugging Face implementation.
+  ```sh
+  uv sync --locked --no-editable --reinstall-package icm-research-pipeline
+  ```
 
-## Documentation and project layout
+- **Editing the Python files directly in `src/research_pipeline/` locks out existing runs.**
+  They can't resume, rerun, or replay unless the outgoing version is first saved under
+  `legacy/`. Versions 1 to 3 are saved there; the current one is not yet. Read
+  [CLAUDE.md](CLAUDE.md) first.
+- **Dashboard changes don't affect saved runs**, because `dashboard/` is separate.
+- **Never commit** `.env`, API keys, or anything in `runs/`. Git ignores `.env` and `runs/`. That also means
+  Git does not back up your research, so keep a separate copy of `runs/`.
 
-| Location | Purpose |
+| Folder | Contents |
 | --- | --- |
-| `src/research_pipeline/` | CLI, graph runtime, models, adapters, extraction, and validation |
-| `stages/` and `references/` | ICM contracts and stable research standards |
-| `fixtures/` | Authored synthetic source material and scripted adapter inputs |
-| `examples/` | Saved, shareable fixture runs and their replay records |
-| `tests/` and `scripts/` | Automated checks and reproducibility helpers |
-| `docs/` | Learning guide, architecture, operations, paper notes, and evaluation |
-| `runs/` | Private local execution artifacts, ignored by Git |
+| `src/research_pipeline/` | Workflow, command line, model and search clients, and checks |
+| `dashboard/` | Local server and web page |
+| `stages/`, `references/` | ICM stage contracts and shared research rules |
+| `fixtures/`, `examples/` | Made-up demo sources and two saved example runs |
+| `tests/`, `scripts/` | Automated checks and helper scripts |
+| `docs/` | Guides, design notes, and validation records |
+| `runs/` | Your private runs, ignored by Git |
 
-Start with the [learning guide](docs/learning-guide.md), then use the
-[submission/rehearsal guide](docs/submission-guide.md). Supporting material includes
-[architecture](docs/architecture.md), [ICM paper notes](docs/icm-paper-notes.md),
-[operations](docs/operations.md), [glossary](docs/glossary.md),
-[decision log](docs/decision-log.md), [evaluation rubric](docs/evaluation.md),
-and [learning journal](docs/learning-journal.md).
+The display name is Research Relay. The command is still `research` and the package is still
+`icm-research-pipeline`, so existing runs keep working.
 
-After Python source edits, rebuild with `uv sync --locked --no-editable
---reinstall-package icm-research-pipeline`. Markdown contracts are read directly from the
-workspace. Commands use `--no-editable` for predictable packaged imports in this environment.
+## Documentation
+
+| If you want to | Read |
+| --- | --- |
+| Learn the project step by step | [Learning guide](docs/learning-guide.md), [glossary](docs/glossary.md), [learning journal](docs/learning-journal.md) |
+| Present it to a mentor | [Mentor walkthrough](docs/mentor-walkthrough.md), [submission guide](docs/submission-guide.md) |
+| Use it day to day | [Dashboard guide](docs/dashboard.md), [operations](docs/operations.md), [live setup](docs/live-setup.md) |
+| Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [ICM paper notes](docs/icm-paper-notes.md) |
+| Judge a report | [Evaluation rubric](docs/evaluation.md), [report quality](docs/report-quality.md), [source guardrails](docs/source-guardrails.md) |
+| See what was tested and what went wrong | [Validation record](docs/validation.md), [Evidence failure](docs/evidence-debug.md), [quotation review](docs/evidence-review.md), [follow-up evidence](docs/followup-evidence.md) |
+| See what comes next | [Core fixes plan](docs/core-fixes-plan.md) |
 
 ## References
 
-- Jake Van Clief and David McDermott, [Interpretable Context Methodology, arXiv:2603.16021v2](https://arxiv.org/abs/2603.16021v2), 18 March 2026.
-- [LangGraph overview](https://docs.langchain.com/oss/python/langgraph/overview) and [interrupt behavior](https://docs.langchain.com/oss/python/langgraph/interrupts).
+- Jake Van Clief and David McDermott,
+  [Interpretable Context Methodology, arXiv:2603.16021v2](https://arxiv.org/abs/2603.16021v2), 18 March 2026.
+- [LangGraph overview](https://docs.langchain.com/oss/python/langgraph/overview) and
+  [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts).
 - [Hugging Face structured outputs](https://huggingface.co/docs/inference-providers/en/guides/structured-output).
 - [SerpApi Google Search API](https://serpapi.com/search-api).

@@ -55,7 +55,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
   background: repeating-linear-gradient(180deg, var(--gold) 0 38px, #202b26 38px 42px);
 }
 .brand { color: #fff; font-size: 26px; font-weight: 850; font-style: italic; line-height: .96; letter-spacing: -1px; gap: 14px; margin-bottom: 32px; }
-.brand small { font-size: 10px; color: var(--gold); letter-spacing: 1.4px; font-style: normal; margin-top: 12px; line-height: 1.3; }
+.brand small { font-size: 11px; color: var(--gold); letter-spacing: 1.4px; font-style: normal; margin-top: 12px; line-height: 1.3; }
 .brand-mark { position: relative; background: transparent; border: 1px solid #ffffff40; border-radius: 50%; width: 49px; height: 49px; flex-shrink: 0; }
 .brand-mark span { position: absolute; height: 27px; width: 8px; border: 2px solid var(--gold); border-radius: 6px; transform: rotate(35deg); top: 9px; left: 14px; }
 .brand-mark span + span { left: 26px; background: var(--gold); top: 13px; height: 23px; }
@@ -80,7 +80,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .local-status small { color: #b3c0b8; }
 .topbar { height: 65px; background: #fff; font-size: 12px; letter-spacing: 1.4px; }
 .topbar-note { font-size: 14px; }
-.topbar-tag { font-size: 10px; color: var(--track); letter-spacing: 1px; border: 1px solid #bf593e55; padding: 4px 8px; transform: rotate(-2deg); white-space: nowrap; }
+.topbar-tag { font-size: 11px; color: var(--track); letter-spacing: 1px; border: 1px solid #bf593e55; padding: 4px 8px; transform: rotate(-2deg); white-space: nowrap; }
 .workspace { max-width: 1490px; }
 .eyebrow { color: var(--track); font-size: 12px; letter-spacing: 1.7px; }
 .relay-hero { align-items: center; gap: 40px; padding: 2px 0 10px; }
@@ -90,7 +90,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .relay-bib { background: #fff; border: 1px solid var(--line); border-top: 7px solid var(--track); width: 184px; flex-shrink: 0; padding: 17px 14px; text-align: center; box-shadow: 5px 7px 0 #252c2809; transform: rotate(7deg); margin-right: 15px; }
 .relay-bib::before, .relay-bib::after { content: ""; position: absolute; top: 6px; width: 6px; height: 6px; border: 1px solid #d0d5d0; border-radius: 50%; background: var(--bg); }
 .relay-bib::before { left: 7px; }.relay-bib::after { right: 7px; }
-.relay-bib > span { display: block; font-size: 10px; letter-spacing: 1.5px; font-weight: 750; }
+.relay-bib > span { display: block; font-size: 11px; letter-spacing: 1px; font-weight: 750; }
 .relay-bib strong { display: block; font-size: 80px; font-weight: 900; font-style: italic; letter-spacing: -7px; line-height: 1.2; padding-right: 8px; }
 .composer { margin-top: 28px; }
 .composer-main > label { font-size: 18px; font-weight: 750; }
@@ -106,7 +106,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .demo-card h3 { font-size: 16px; }.demo-card p { font-size: 14px; }
 .demo-symbol { color: var(--track); background: #f8ece7; border-radius: 50%; }
 .pipeline { gap: 8px; }
-.stage-card { border-radius: 6px; padding: 17px 12px; border-top: 3px solid #ced7ce; }
+.stage-card { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; border-radius: 6px; padding: 17px 12px; border-top: 3px solid #ced7ce; }
 .stage-card:not(:last-child)::after { display: none; }
 .stage-card.selected { border-color: var(--track); box-shadow: 0 0 0 1px var(--track); }
 .stage-card .stage-number { font-size: 15px; font-style: italic; border-radius: 50%; width: 31px; height: 31px; margin-bottom: 13px; }
@@ -131,7 +131,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .relay-progress { min-width: 109px; text-align: right; flex-shrink: 0; font-style: italic; line-height: 1.1; }
 .relay-progress strong { font-size: 46px; font-weight: 850; letter-spacing: -3px; }
 .relay-progress > span { color: var(--muted); font-size: 19px; font-weight: 650; padding-left: 5px; }
-.relay-progress small { display: block; font-size: 10px; font-weight: 650; letter-spacing: 1px; margin-top: 7px; font-style: normal; }
+.relay-progress small { display: block; font-size: 11px; font-weight: 650; letter-spacing: 1px; margin-top: 7px; font-style: normal; }
 .relay-scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: #b56956 #f4ddd4; }
 .relay-course { position: relative; height: 180px; min-width: 660px; background: var(--track); overflow: hidden; }
 .relay-lanes { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent 0 38px, #ffffff65 39px 40px), repeating-linear-gradient(115deg, #ffffff05 0 2px, transparent 2px 5px); }
@@ -139,7 +139,7 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .relay-lane-number:nth-child(2) { top: 43px; }.relay-lane-number:nth-child(3) { top: 83px; }
 .relay-start { position: absolute; left: 17px; top: 0; height: 120px; width: 5px; color: transparent; background: #ffffffa0; }
 .relay-finish { position: absolute; right: 17px; top: 0; height: 120px; width: 11px; background: repeating-conic-gradient(#fff 0 25%, #28352c 0 50%) 0 0 / 11px 11px; }
-.relay-finish > span { position: absolute; right: 14px; top: 3px; color: #fff; font-size: 9px; font-weight: 750; letter-spacing: 2px; writing-mode: vertical-rl; }
+.relay-finish > span { position: absolute; right: 14px; top: 3px; color: #fff; font-size: 11px; font-weight: 750; letter-spacing: 1px; writing-mode: vertical-rl; }
 .relay-stations { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .relay-station { position: relative; text-align: center; padding-top: 105px; color: #fff; }
 .relay-station::before { content: ""; position: absolute; left: 50%; top: 0; height: 104px; border-left: 1px dashed #ffffff55; }
@@ -163,6 +163,24 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
 .relay-footer { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 11px 23px; background: #fff; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .relay-legend { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
 .baton-mini { display: inline-block; width: 20px; height: 6px; border-radius: 5px; background: #dda332; transform: rotate(-25deg); }
+.pill { font-size: 11px; }
+.relay-scroll:focus-visible { outline: 3px solid #c67b24; outline-offset: -3px; }
+.relay-lap { margin-top: 6px !important; color: var(--ink) !important; }
+.relay-lap:empty { display: none; }
+/* Run pages keep the track short so the work under review stays close. */
+.relay-board.compact { margin-bottom: 14px; }
+.compact .relay-scoreboard { padding: 12px 20px; }
+.compact .relay-live h2 { font-size: 20px; margin: 3px 0; }
+.compact .relay-progress strong { font-size: 34px; }
+.compact .relay-course { height: 104px; }
+.compact .relay-lane-number:nth-child(3) { display: none; }
+.compact .relay-start, .compact .relay-finish { height: 78px; }
+.compact .relay-station { padding-top: 52px; }
+.compact .relay-station::before { height: 52px; }
+.compact .relay-pin { width: 24px; height: 24px; margin-bottom: 3px; }
+.compact .relay-baton { top: 27px; }
+.compact .relay-footer { padding: 6px 20px; }
+.stage-panel, .run-error { scroll-margin-top: 16px; }
 @keyframes exchange-pulse { 50% { box-shadow: 0 0 0 8px #ffd66b26; } }
 @media (max-width: 1200px) {
   .topbar-tag { display: none; }
@@ -177,18 +195,19 @@ select:focus-visible, .relay-scroll:focus-visible { outline-color: #c67b24; }
   .relay-live h2 { font-size: 24px; }
 }
 @media (max-width: 700px) {
+  .compact .relay-lane-number:nth-child(2) { display: none; }
   .sidebar { padding: 19px 20px 15px; }.sidebar::before { width: 4px; }
-  .brand { font-size: 22px; line-height: .95; margin: 0; }.brand small { font-size: 9px; margin-top: 8px; }
+  .brand { font-size: 22px; line-height: .95; margin: 0; }.brand small { font-size: 11px; letter-spacing: .4px; margin-top: 8px; }
   .brand-mark { width: 44px; height: 44px; }.brand-mark span { top: 7px; left: 12px; }.brand-mark span + span { top: 11px; left: 24px; }
   .sidebar > .button { min-height: 42px; align-self: center; font-size: 13px; }
   .run-item { min-width: 210px; }.run-title { font-size: 13px; }.run-meta { font-size: 11px; }
-  .topbar { font-size: 10px; height: 44px; }.workspace { padding: 25px 16px 45px; }
-  .relay-hero { margin-bottom: 22px; }.relay-hero .eyebrow { font-size: 10px; letter-spacing: 1.5px; }
+  .topbar { font-size: 11px; height: 44px; }.workspace { padding: 25px 16px 45px; }
+  .relay-hero { margin-bottom: 22px; }.relay-hero .eyebrow { font-size: 11px; letter-spacing: 1.3px; }
   .relay-hero h1 { font-size: 46px; letter-spacing: -2px; }.relay-hero .muted { font-size: 16px; }
   .relay-scoreboard { padding: 18px 16px; gap: 12px; align-items: flex-start; }
-  .relay-live h2 { font-size: 21px; }.relay-live .eyebrow { font-size: 10px; letter-spacing: 1.1px; }
+  .relay-live h2 { font-size: 21px; }.relay-live .eyebrow { font-size: 11px; letter-spacing: .8px; }
   .relay-live p { font-size: 14px; }.relay-progress { min-width: 65px; }.relay-progress strong { font-size: 36px; }
-  .relay-progress > span { font-size: 14px; padding-left: 3px; }.relay-progress small { font-size: 9px; letter-spacing: .5px; }
+  .relay-progress > span { font-size: 14px; padding-left: 3px; }.relay-progress small { font-size: 11px; letter-spacing: 0; }
   .relay-footer { padding: 11px 16px; flex-wrap: wrap; gap: 5px; }.relay-footer > span { font-size: 12px; }
   .composer { margin-top: 23px; }.composer-main { padding: 21px 17px; }.composer-main > label { font-size: 17px; }
   .section-heading h2 { font-size: 19px; }.demo-card h3 { font-size: 15px; }.demo-card p { font-size: 14px; }

@@ -118,3 +118,25 @@ test("stable polling leaves the current track scroll and animation alone", () =>
     pass: null, animate: false, scroll: false,
   });
 });
+function lapFor(pending, rounds, extra = {}) {
+  const data = run(pending, "awaiting_review", {guardrails: true, ...extra});
+  Object.assign(data.manifest, rounds);
+  return relay().describe(data).lap;
+}
+test("an evidence follow-up explains why the approved count dropped", () => {
+  for (const stage of ["02_discover", "03_read", "04_evidence"])
+    assert.match(lapFor(stage, {semantic_round: 1, acquisition_round: 0}), /^Follow-up lap/);
+});
+test("source recovery explains its own shorter lap", () => {
+  assert.match(lapFor("02_discover", {semantic_round: 0, acquisition_round: 1}), /^Extra lap for sources/);
+  assert.equal(lapFor("04_evidence", {semantic_round: 0, acquisition_round: 1}), "");
+});
+test("a first pass, a rerun with reset rounds, and later legs show no lap message", () => {
+  assert.equal(lapFor("02_discover", {semantic_round: 0, acquisition_round: 0}), "");
+  assert.equal(lapFor("02_discover", {generation: 2, semantic_round: 0, acquisition_round: 0}), "");
+  assert.equal(lapFor("05_draft", {semantic_round: 1, acquisition_round: 1}), "");
+});
+test("runs on the original runtime use their single round counter", () => {
+  assert.match(lapFor("02_discover", {round: 1}, {guardrails: false}), /^Follow-up lap/);
+  assert.equal(lapFor("02_discover", {round: 0}, {guardrails: false}), "");
+});
