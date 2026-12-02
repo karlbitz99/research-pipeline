@@ -1,7 +1,8 @@
 # Plan: core fixes for problems 2 to 5
 
 Status on 2026-12-02: steps 0 to 3 are built as schema 4. Step 4 is not started, because it
-needs an approved paid test first. No live run has used schema 4 yet.
+needs an approved paid test first. One live run has used schema 4. What it showed is in
+"Findings from the first schema 4 live run" below; none of those fixes is built.
 
 Where the build differs from the text below:
 
@@ -192,6 +193,43 @@ without flagging many good sentences. Expect a handful of calls; ask before runn
 Evidence round. The live run already used 8 of its 8 model requests, two of them on provider
 failures, so raise the dashboard default to 12 and show retries in the interface.
 
+## Findings from the first schema 4 live run (not built)
+
+One guided live run, with a person approving every gate. It used 5 of 8 model requests, 5 of 5
+searches, and 5 of 8 downloads. Every download worked, the limits held, and every quote was
+exact. But 8 of the 9 approvals needed edits. Claude wrote replacements for the draft and most
+of the evidence records, and the reviewer approved them. This is one run on one topic, so treat
+the order as a starting point.
+
+| Priority | Stage | What happened | Likely fix |
+| --- | --- | --- | --- |
+| 1 | Evidence | The follow-up pass took all 6 new records from the first listed source and none from the 2 sources just fetched, although both were in the prompt | List new sources first, and flag a follow-up that uses none of them |
+| 2 | Evidence | Claims did not match their quotes. One quote was a paper title from a reference list | Step 4, part 5, plus the filter in 4 |
+| 3 | Evidence | The model repeated the earlier gaps and searches, so both searches that had run were listed as "unperformed" | Drop queries already in `inventory.queries`, and tell the model which ones ran |
+| 4 | Read | Reference-list text was sent to the model: 5 of the 40 segments in the first selection | Detect reference lists by form and rank them last |
+| 5 | Read | Abstracts and main results were left out. In the follow-up, 3 of 122 segments of a key paper were selected at first, none with its effect sizes | Always include the opening segments, add word variants, and release earlier pins in a follow-up unless a quote needs them |
+| 6 | Read | A two-column page was joined line by line into mixed sentences, with no warning | Warn when many lines have a wide inner gap. Later, split the columns |
+| 7 | Draft | It overstated the effect, dropped 4 of 21 records, cited a record for the wrong point, and repeated limitations | Step 4, plus a list of unused records at the gate |
+| 8 | Discover | Copies filled 3 of the 7 open slots, and an abstract page ranked above the full paper. A preprint was not matched to its published version because the search titles were cut differently | Keep copies outside the slot count, prefer full text, and compare shortened titles by their shared start |
+| 9 | Discover | Popular press ranked above a critical review, and a commercial site got the `.edu` bonus | Remove hosting sites from the bonus, and test ranking on the saved searches |
+| 10 | Export | References use search titles, 3 of 5 cut off, with no authors or years | Read the `citation_*` tags. All 5 saved pages have a title, authors, and a date |
+
+Notes:
+
+- **Evidence comes first** because every later stage builds on it. The cause of item 1 is a guess:
+  source order was not tested on its own.
+- **The run gives partial evidence on step 4.** Evidence mistakes were caught by a person, not by
+  the pipeline. Verify never saw the model's own draft, because it had been replaced, so
+  this run does not show whether Verify would have caught its errors. Part 5 would have had
+  mistakes to find.
+- **Segment edges.** Segments are cut every 1,200 characters, so one useful number was separated
+  from the words that explained it. Cutting on sentences was rejected for ranking in step 3.
+  Quote quality is a separate reason to look at it again.
+- **Offline first.** Items 3 to 6 and 8 to 10 can be tested on saved downloads and searches
+  without paid calls. Items 1, 2, and 7 depend on a model, so they need an approved paid test.
+- **Any of these is a core change.** Bundle the current runtime as `legacy/v4` first (see
+  "Release"), or the schema 4 runs, including this one, can no longer be replayed.
+
 ## Release
 
 - **Keep releases few.** Each installed core version that makes runs is another runtime to
@@ -210,6 +248,8 @@ failures, so raise the dashboard default to 12 and show retries in the interface
 
 1. **Scope:** decided. Steps 0 to 3 went first.
 2. **Step 4 test:** approve a small paid test, and choose a second model if you want one.
+3. **Live-run findings:** choose which to build first. Items 3 and 4 are small, and can be tested
+   without paid calls.
 
 ## Also noticed, not planned
 
