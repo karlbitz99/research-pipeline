@@ -792,6 +792,10 @@ def test_loopback_http_requires_session_and_same_origin(dashboard):
         status, headers, body = request("GET", "/")
         assert status == 200 and dashboard.token.encode() in body
         assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        script_status, script_headers, script_body = request("GET", "/relay.js")
+        assert script_status == 200
+        assert script_headers["Content-Type"].startswith("text/javascript")
+        assert script_body == (server.STATIC / "relay.js").read_bytes()
         assert request("GET", "/api/state")[0] == 403
         auth = {"X-Dashboard-Token": dashboard.token}
         assert request("GET", "/api/state", **auth)[0] == 200

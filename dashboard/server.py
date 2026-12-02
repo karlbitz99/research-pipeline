@@ -1062,12 +1062,15 @@ class Handler(BaseHTTPRequestHandler):
             self.guard()
             parsed = urlsplit(self.path)
             path = unquote(parsed.path)
-            if path in {"/", "/app.js", "/styles.css"}:
-                filename = {"/": "index.html", "/app.js": "app.js", "/styles.css": "styles.css"}[path]
+            if path in {"/", "/app.js", "/relay.js", "/styles.css"}:
+                filename = {"/": "index.html", "/app.js": "app.js", "/relay.js": "relay.js",
+                            "/styles.css": "styles.css"}[path]
                 body = (STATIC / filename).read_text()
                 if path == "/":
                     body = body.replace("__DASHBOARD_TOKEN__", self.server.dashboard.token)
-                content_type = {"/": "text/html", "/app.js": "text/javascript", "/styles.css": "text/css"}[path]
+                content_type = "text/html" if path == "/" else (
+                    "text/css" if path == "/styles.css" else "text/javascript"
+                )
                 return self.send_bytes(200, body.encode(), content_type + "; charset=utf-8")
             self.guard(api=True)
             app = self.server.dashboard
@@ -1141,7 +1144,7 @@ def main():
     except OSError as exc:
         app.close()
         parser.error(f"Could not start the local server on port {args.port}: {exc}")
-    print(f"Research dashboard: http://127.0.0.1:{args.port}", flush=True)
+    print(f"Research Relay: http://127.0.0.1:{args.port}", flush=True)
     print("Keys stay on the local server. Live research sends requests to the configured services.", flush=True)
     try:
         server.serve_forever(poll_interval=0.2)

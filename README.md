@@ -1,4 +1,9 @@
-# ICM Research Pipeline
+# Research Relay
+
+**Pass the evidence.** Research Relay carries a question through six research legs,
+from Scope to Verify. The local dashboard brings the workflow onto a running track:
+a gold baton follows the active stage, waits for your review at each exchange, and
+crosses the finish line when all six handoffs are approved.
 
 A local, inspectable research prototype that turns a question and optional PDF/Markdown
 documents into an evidence-backed report. **LangGraph controls execution; Interpretable
@@ -72,7 +77,7 @@ uv run --no-editable research demo --topic urban-trees --auto-approve
 The fixture adapter supplies known responses instead of contacting a model or search API.
 It can demonstrate file edits and control flow but cannot research a new question.
 
-## Local dashboard
+## Research Relay dashboard
 
 After installing the locked dependencies, start the dashboard from the repository root:
 

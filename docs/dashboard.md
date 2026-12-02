@@ -1,8 +1,32 @@
-# Research Studio: local dashboard
+# Research Relay: local dashboard
 
 The dashboard lets you ask a question, see the six-stage pipeline, inspect evidence,
 edit handoffs, approve work, and read the final report. It uses the existing LangGraph
 runtime and run directories. It does not introduce a second research implementation.
+
+## Follow the baton
+
+The straight relay track shows six research legs: Scope, Discover, Read, Evidence,
+Draft, and Verify. The gold baton stays with the actual pending stage, even when you
+select another stage to inspect its work. It travels forward when the workflow advances
+and returns to an earlier leg for follow-up discovery or a rerun. During review it waits
+in the exchange zone; **Approve & pass baton** validates the handoff and continues.
+Approval brings the track into view so you can watch the baton pass to the next leg.
+Failed work holds the baton at that leg until you resolve the issue. Only a completed
+run crosses the finish line.
+
+The counter shows approved stages, not elapsed time or a research-quality score.
+On narrow screens the track scrolls horizontally to follow the baton; all six stage
+buttons remain available below it. Your system's reduced-motion setting disables baton
+travel and pulsing while retaining the current position and written status. No sounds,
+external fonts, images, or animation libraries are loaded.
+
+For front-end state regression checks, run `node --test tests/test_relay.cjs`.
+The pytest suite runs these checks automatically when Node is available; Node is not
+required to use the dashboard.
+
+The display name is Research Relay. Existing `research` CLI commands, package names,
+stage directories, and saved runs keep their identifiers for compatibility.
 
 ## Start and stop
 
@@ -35,7 +59,7 @@ Existing runs retain their saved settings.
 2. Inspect Scope's subquestions, queries, and selection criteria. Open **plan.json ·
    editable**, choose **Edit handoff**, and change the scoped question or a subquestion.
    Choose **Validate & save**. An invalid record is rejected and the original restored.
-3. Choose **Approve & continue**. The review controls stay at the bottom of the window on
+3. Choose **Approve & pass baton**. The review controls stay at the bottom of the window on
    long handoffs. Discover shows each selected and reserve source with its search snippet.
    Snippets remain discovery metadata; the next stage fetches and extracts the source text.
 4. Approve Discover, then inspect Read's **extracted text**. Paragraph/page markers

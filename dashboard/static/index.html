@@ -5,26 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dashboard-token" content="__DASHBOARD_TOKEN__">
   <meta name="color-scheme" content="light">
-  <title>Research Studio · ICM + LangGraph</title>
+  <meta name="theme-color" content="#bd462e">
+  <meta name="description" content="Research Relay — take a question to the finish line, one evidence-backed handoff at a time.">
+  <title>Research Relay · Pass the evidence</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/relay.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to research workspace</a>
   <aside class="sidebar" aria-label="Research navigation">
-    <a class="brand" href="#new" id="brand"><span class="brand-mark">r<span>·</span></span><span>Research Studio<small>ICM + LangGraph</small></span></a>
+    <a class="brand" href="#new" id="brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>Research<br>Relay<small>PASS THE EVIDENCE.</small></span></a>
     <button id="new-run" class="button primary wide">＋ New research</button>
     <div class="sidebar-heading"><h2>Your runs</h2><span id="run-count" class="count">0</span></div>
     <label class="sr-only" for="run-filter">Filter research runs</label>
     <input id="run-filter" type="search" placeholder="Find a question…" autocomplete="off">
     <nav id="run-list" class="run-list" aria-label="Saved runs"><p class="muted">Loading your workspace…</p></nav>
     <div class="sidebar-footer">
-      <button id="guide-button" class="button quiet wide">How the pipeline works ↗</button>
+      <div class="sidebar-motto">Curiosity starts it.<br><em>Evidence carries it.</em></div>
+      <button id="guide-button" class="button quiet wide">How the relay works</button>
       <div class="local-status"><span class="status-dot"></span><span>Local workspace<small>Saved on this computer</small></span></div>
     </div>
   </aside>
   <main id="main" tabindex="-1">
-    <header class="topbar"><span>RESEARCH WORKSPACE</span><span class="topbar-note">Question → evidence → understanding</span></header>
+    <header class="topbar"><span>THE RESEARCH TRACK</span><span class="topbar-note">One question. Six legs. Go the distance.</span><span class="topbar-tag">LOCAL &amp; IN YOUR LANE</span></header>
     <div id="connection" class="connection hidden" role="status"></div>
     <div id="workspace" class="workspace"></div>
   </main>
@@ -34,7 +38,8 @@
   <dialog id="citation-inspector" aria-labelledby="citation-title"></dialog>
   <dialog id="guide" aria-labelledby="guide-title">
     <div class="dialog-heading"><span class="eyebrow">A learning-first workflow</span><button id="close-guide" class="icon-button" aria-label="Close pipeline guide">✕</button></div>
-    <h2 id="guide-title">Two systems. One inspectable process.</h2>
+    <h2 id="guide-title">Great research is a relay.</h2>
+    <p>Each stage carries your question a little further. The gold baton shows where work is happening; it waits at review gates until you approve the handoff. Following a citation or inspecting an earlier stage leaves the baton with the actual active leg. A follow-up or rerun can take it back around for more evidence.</p>
     <p>LangGraph controls <strong>when work happens</strong>. ICM defines <strong>what context each stage receives</strong> and the files it hands to the next stage.</p>
     <div class="guide-columns">
       <section><h3>LangGraph · execution</h3><p><strong>State</strong> stores the stage, review gate, and follow-up round. <strong>Nodes</strong> perform a stage or request review. <strong>Edges</strong> route to the next node.</p><p>SQLite checkpoints let a run resume after a process restart. Generation and review use separate nodes, so approving a handoff does not repeat a completed model call.</p></section>

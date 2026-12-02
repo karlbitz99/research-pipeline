@@ -10,6 +10,9 @@ let artifact = null, editing = false, dirty = false, busy = false, pollBusy = fa
 let markdownView = "rendered";
 let reportVersion = "revised";
 let detailTicket = 0, artifactTicket = 0, activeJob = null, toastTimer = null;
+let lastRelay = null;
+let relayScrollLeft = 0;
+const relayMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -76,6 +79,7 @@ function showNew() {
   selected = current = artifact = activeJob = null;
   editing = dirty = false; detailTicket++; artifactTicket++;
   history.replaceState(null, "", "#new"); renderRuns(); renderComposer();
+  window.scrollTo({top: 0, behavior: "instant"});
 }
 async function chooseRun(id) {
   if (!navigateAway()) return;
@@ -120,6 +124,81 @@ function pipeline(stages = null) {
     return node;
   }));
 }
+function relayBoard() {
+  // Keep this element through panel renders so clicks and polls cannot restart a pass.
+  const existing = $("#relay-board");
+  if (existing) {
+    // Moving this subtree into the next render resets native scroll positions.
+    relayScrollLeft = existing.querySelector(".relay-scroll").scrollLeft;
+    return existing;
+  }
+  return el("section", {id: "relay-board", class: "relay-board", "aria-label": "Research relay progress"},
+    el("div", {class: "relay-scoreboard"},
+      el("div", {class: "relay-live", role: "status", "aria-live": "polite", "aria-atomic": "true"},
+        el("span", {class: "eyebrow", id: "relay-kicker"}, "THE RESEARCH RELAY"),
+        el("h2", {id: "relay-title"}), el("p", {id: "relay-detail"})),
+      el("div", {class: "relay-progress", role: "progressbar", "aria-label": "Approved research legs", "aria-valuemin": "0", "aria-valuemax": "6"},
+        el("strong", {id: "relay-approved"}, "0"), el("span", {}, "/ 6", el("small", {}, "LEGS APPROVED")))),
+    el("div", {class: "relay-scroll", tabindex: "0", role: "region", "aria-label": "Six-leg relay track; scroll horizontally on a small screen"},
+      el("div", {class: "relay-course", id: "relay-course", "data-leg": "0", "aria-hidden": "true"},
+        el("div", {class: "relay-lanes"}, ...[1, 2, 3].map(n => el("span", {class: "relay-lane-number"}, n))),
+        el("span", {class: "relay-start"}, "START"), el("span", {class: "relay-finish"}, el("span", {}, "FINISH")),
+        el("div", {class: "relay-stations"}, ...stageNames.map((name, i) =>
+          el("div", {class: "relay-station", "data-station": i}, el("span", {class: "relay-pin"}, String(i + 1).padStart(2, "0")), el("span", {class: "relay-station-name"}, name)))),
+        el("div", {class: "relay-baton", id: "relay-baton"}, el("span", {class: "baton-grip"})))),
+    el("div", {class: "relay-footer"}, el("span", {class: "relay-legend"}, el("i", {class: "baton-mini", "aria-hidden": "true"}), "The baton follows the work."),
+      el("span", {id: "relay-event"}, "Every stage carries the evidence further.")));
+}
+function paintRelay(data) {
+  const next = ResearchRelay.describe(data), previous = lastRelay;
+  const board = $("#relay-board"), course = $("#relay-course"), baton = $("#relay-baton");
+  const motion = ResearchRelay.presentation(previous, next, relayMotion.matches), pass = motion.pass;
+  const changedRun = previous?.runId !== next.runId;
+  board.dataset.phase = next.phase;
+  course.dataset.leg = String(next.leg);
+  for (const [id, value] of [["relay-title", next.title], ["relay-detail", next.detail],
+    ["relay-approved", String(next.approved)], ["relay-kicker", next.phase === "preview" ? "YOUR QUESTION, IN GOOD HANDS" : next.phase === "complete" ? "RELAY COMPLETE" : `LEG ${String(next.leg + 1).padStart(2, "0")} / 06 · ${next.phase === "review" ? "EXCHANGE ZONE" : ["failed", "interrupted"].includes(next.phase) ? "BATON HELD" : next.phase === "queued" ? "WAITING TO START" : "ON THE TRACK"}`]]) {
+    const node = $(`#${id}`);
+    if (node.textContent !== value) node.textContent = value;
+  }
+  const progress = board.querySelector(".relay-progress");
+  progress.setAttribute("aria-valuenow", String(next.approved));
+  progress.setAttribute("aria-valuetext", `${next.approved} of 6 legs approved. ${next.title}. ${next.detail}`);
+  board.querySelectorAll(".relay-station").forEach((node, i) => {
+    node.classList.toggle("has-baton", next.leg === i);
+    node.classList.toggle("leg-approved", data?.stages[i]?.status === "complete");
+  });
+  const event = $("#relay-event");
+  if (pass) event.textContent = pass === "return" ? `Back to ${stageNames[next.leg]} · another look, stronger evidence.` : pass === "finish" ? "Final handoff approved. A question, carried all the way." : `${stageNames[previous.leg]} to ${stageNames[next.leg]} · baton passed.`;
+  else if (changedRun || !previous) event.textContent = next.phase === "complete" ? "A question, carried all the way." : "Every stage carries the evidence further.";
+  if (changedRun || pass || relayMotion.matches) baton.getAnimations().forEach(animation => animation.cancel());
+  if (motion.animate && typeof baton.animate === "function") {
+    const width = course.getBoundingClientRect().width;
+    const position = leg => leg === 6 ? width - 27 : width * (leg + 0.5) / 6;
+    const delta = position(previous.leg) - position(next.leg);
+    baton.animate([
+      {transform: `translate(calc(-50% + ${delta}px), -50%) rotate(-22deg)`},
+      {transform: `translate(calc(-50% + ${delta * .52}px), calc(-50% - 17px)) rotate(${pass === "return" ? -48 : 8}deg)`, offset: .48},
+      {transform: "translate(-50%, -50%) rotate(-22deg)"},
+    ], {duration: 850 + Math.abs(next.leg - previous.leg) * 140, easing: "cubic-bezier(.35,0,.2,1)"});
+  }
+  if (motion.scroll) centerRelay(next);
+  else board.querySelector(".relay-scroll").scrollTo({left: relayScrollLeft, behavior: "instant"});
+  lastRelay = next;
+}
+function centerRelay(progress) {
+  const course = $("#relay-course"), scroller = $("#relay-board .relay-scroll");
+  if (!course || !scroller) return;
+  const target = progress.leg === 6 ? course.scrollWidth : course.scrollWidth * (progress.leg + .5) / 6;
+  scroller.scrollTo({left: Math.max(0, target - scroller.clientWidth / 2), behavior: "instant"});
+}
+relayMotion.addEventListener("change", event => {
+  if (event.matches) {
+    $("#relay-baton")?.getAnimations().forEach(animation => animation.cancel());
+    if (lastRelay) centerRelay(lastRelay);
+  }
+});
+window.addEventListener("resize", () => { if (lastRelay) centerRelay(lastRelay); });
 function renderComposer() {
   if (selected) return;
   const ready = state?.credentials.hugging_face && state?.credentials.serpapi;
@@ -128,7 +207,7 @@ function renderComposer() {
     el("textarea", {id: "question", name: "question", placeholder: "For example: How do urban trees affect summer street temperatures?", required: true, minlength: 3, maxlength: 4000, rows: 4}),
     el("div", {class: "form-row"},
       el("div", {}, el("label", {for: "audience"}, "Who is the report for?"), el("input", {id: "audience", name: "audience", value: "A curious reader", required: true, maxlength: 1000})),
-      el("div", {}, el("label", {}, "How should the pipeline advance?"), el("label", {class: "check-label"},
+      el("div", {}, el("label", {}, "How should the relay advance?"), el("label", {class: "check-label"},
         el("input", {type: "checkbox", id: "guided", checked: true}), el("span", {}, "Pause for my review at each stage", el("small", {}, "Recommended while learning. Uncheck to advance automatically."))))),
     el("details", {class: "limits"}, el("summary", {}, "Request limits & usage"),
       el("p", {class: "muted"}, "Live research uses your existing accounts and may incur inference charges. These are per-run request caps, including retries."),
@@ -136,22 +215,25 @@ function renderComposer() {
         el("div", {}, el("label", {for: id}, name), el("input", {id, type: "number", value, min, max, required: true})))),
       el("p", {class: "muted"}, "Unavailable pages consume download attempts, but do not meet the usable-source target. Reserves are tried within these caps. Sparse coverage pauses even in automatic mode. Output tokens limit each model reply.")),
     el("div", {class: "composer-controls"}, el("span", {class: "muted", text: ready ? "Hugging Face + SerpApi connected locally" : "Configure your local .env to enable live research."}),
-      el("button", {class: "button primary", id: "start-research", type: "submit", disabled: !ready}, "Start research →")));
+      el("button", {class: "button primary", id: "start-research", type: "submit", disabled: !ready}, "Start research")));
   const aside = el("aside", {class: "composer-aside", "aria-label": "Research service status"},
-    el("div", {}, el("span", {class: "eyebrow"}, "Your research, visible"), el("h3", {}, "Follow the work as it happens."), el("p", {}, "One question moves through six stages. Every finding stays connected to source text, and every handoff is yours to inspect.")),
+    el("div", {}, el("span", {class: "eyebrow"}, "A STRONG TEAM OF STAGES"), el("h3", {}, "Nobody runs on a hunch."), el("p", {}, "Six stages carry your question from a promising start to a cited report. You inspect the evidence at every exchange.")),
     el("div", {}, el("h3", {}, "Local connections"), ...[["hugging_face", "Hugging Face"], ["serpapi", "SerpApi"]].map(([id, name]) =>
       el("div", {class: "connection-status"}, el("span", {class: `status-dot${state?.credentials[id] ? "" : " absent"}`}), name, pill(state?.credentials[id] ? "Key loaded" : "Not set", state?.credentials[id] ? "teal" : "amber"))),
       el("p", {}, "Key presence is shown here; successful live responses verify access.")),
     el("p", {class: "model-profile"}, `Model: ${state?.profile.model || "Loading…"}`, el("br"), `Provider: ${state?.profile.provider || "—"} · keys stay on the server`));
   $("#workspace").replaceChildren(
-    el("div", {class: "page-heading"}, el("div", {}, el("span", {class: "eyebrow"}, "From question to cited report"), el("h1", {}, "Ask a question.", el("br"), "Follow the evidence."), el("p", {class: "muted"}, "An inspectable research pipeline, with you in the loop."))),
+    el("div", {class: "page-heading relay-hero"}, el("div", {}, el("span", {class: "eyebrow"}, "CURIOSITY HAS A RUNNING START"), el("h1", {}, "Big questions.", el("br"), el("em", {}, "Great handoffs.")), el("p", {class: "muted"}, "Take a question to the finish line. Follow the evidence, review each exchange, and bring home a report you can trace.")),
+      el("div", {class: "relay-bib", "aria-hidden": "true"}, el("span", {}, "RESEARCH RELAY"), el("strong", {}, "06"), el("span", {}, "LEGS · ONE CLEARER ANSWER"))),
+    relayBoard(),
     el("div", {class: "composer card"}, form, aside),
-    el("div", {class: "section-heading"}, el("h2", {}, "Explore without API calls"), el("span", {}, "Scripted fixtures · real graph · no credentials needed")),
+    el("div", {class: "section-heading"}, el("h2", {}, "A practice lap. No keys needed."), el("span", {}, "Offline demos · real workflow · no API calls")),
     el("div", {class: "demo-grid"}, ...[["architecture", "⌘", "LangGraph + ICM", "When does a hybrid research workflow help?"], ["urban-trees", "♧", "Urban trees & summer heat", "Trace an environmental claim to its evidence."]].map(([fixture, symbol, title, description]) =>
       el("div", {class: "card demo-card"}, el("div", {class: "demo-symbol", "aria-hidden": "true"}, symbol), el("div", {}, el("h3", {}, title), el("p", {}, description)),
-        button("Try demo →", () => startDemo(fixture), "button small", busy)))),
-    el("div", {class: "intro-pipeline"}, el("div", {class: "section-heading"}, el("h2", {}, "The path to a report"), button("Explore the architecture ↗", () => $("#guide").showModal(), "button quiet small")), pipeline(),
+        button("Try demo", () => startDemo(fixture), "button small", busy)))),
+    el("div", {class: "intro-pipeline"}, el("div", {class: "section-heading"}, el("h2", {}, "Meet your relay team"), button("How the relay works", () => $("#guide").showModal(), "button quiet small")), pipeline(),
       el("p", {class: "pipeline-note"}, "LangGraph routes execution. ICM scopes each stage’s context and handoffs. Evidence can trigger one follow-up discovery round.")));
+  paintRelay(null);
 }
 async function startLive(event) {
   event.preventDefault(); if (busy) return;
@@ -176,7 +258,7 @@ async function createRun(values) {
     sessionStorage.removeItem("research-pending"); activeJob = result.job.id;
     await chooseRun(result.run_id); await refresh();
     toast(values.mode === "demo" ? "Scripted demo started. No external API calls." : "Research started. Progress is saved at each stage.");
-  } catch (error) { toast(error.message, true); if (start) { start.disabled = false; start.textContent = "Start research →"; } }
+  } catch (error) { toast(error.message, true); if (start) { start.disabled = false; start.textContent = "Start research"; } }
   finally { busy = false; if (current) renderRun(); }
 }
 function renderRun() {
@@ -206,7 +288,7 @@ function renderRun() {
       el("p", {}, "This saved run retains its original report generator. All new runs automatically use structured reports and source traceability. Create a copy to use the new generator with this approved Scope; later stages may need new model responses."),
       button("Create automated copy", () => confirmRerun(null, "guarded_copy"), "button small", busy || !!runningJob || !manifest.reviews.some(review => review.stage === "01_scope"))),
     (manifest.error || (failedJob && !runningJob && manifest.status !== "complete")) && el("div", {class: "notice red run-error", role: "alert"}, data.diagnostic?.message || manifest.error || failedJob.error),
-    pipeline(data.stages), el("p", {class: "pipeline-note"}, `${completeCount} of 6 stages approved · ${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
+    relayBoard(), pipeline(data.stages), el("p", {class: "pipeline-note"}, `${completeCount} of 6 stages approved · ${data.guided ? "Paused at each review gate" : "Automatic mode pauses when coverage is insufficient"} · ${data.guardrails ? "One source-recovery round and one evidence follow-up, within shared budgets" : "At most one follow-up discovery round"}`),
     el("div", {class: "stats"}, ...[
       ["Usable sources", counts.usable, `target ${counts.target} · ${counts.selected} selected · ${counts.unavailable} unavailable${counts.short ? ` · ${counts.short} with little text` : ""}`], ["Evidence records", evidenceCount, data.evidence_validation ? quoteSummary(data.evidence_validation) : "awaiting quote checks"],
       [manifest.mode === "replay" ? "Saved responses reused" : "Model requests", manifest.mode === "replay" ? manifest.usage.cache_hits : manifest.usage.model_requests, manifest.mode === "live" ? `of ${manifest.settings.limits.model_requests} max` : "no paid inference"],
@@ -222,6 +304,7 @@ function renderRun() {
           el("button", {type: "button", role: "tab", "aria-selected": tab === name ? "true" : "false", class: `tab${tab === name ? " active" : ""}`, onclick: () => changeTab(name)}, name[0].toUpperCase() + name.slice(1)))),
         el("div", {class: "panel-body", id: "panel-body"}), controls(data, runningJob)), activity(data)));
   $("#workspace").replaceChildren(root);
+  paintRelay(data);
   renderPanel();
 }
 function changeTab(name) {
@@ -253,7 +336,7 @@ function controls(data, runningJob) {
       message = "Evidence has citation errors. Compare each excerpt with its source, then correct or remove unsupported records in evidence.json. Validation uses saved text and makes no model calls.";
       row.append(button("Edit evidence handoff", () => loadArtifact("04_evidence/evidence.json"), "button primary", busy || dirty));
     }
-    row.append(button(stageIndex === data.stages.findIndex(s => s.id === manifest.pending_stage) ? (stageIndex === 5 ? "Approve & finish" : "Approve & continue →") : `Review ${stageLabel(manifest.pending_stage)} →`, () => {
+    row.append(button(stageIndex === data.stages.findIndex(s => s.id === manifest.pending_stage) ? (stageIndex === 5 ? "Approve & finish" : "Approve & pass baton") : `Review ${stageLabel(manifest.pending_stage)}`, () => {
       if (stage.id !== manifest.pending_stage) { if (!navigateAway()) return; stageIndex = data.stages.findIndex(s => s.id === manifest.pending_stage); tab = "overview"; artifact = null; editing = dirty = false; renderRun(); }
       else runAction("approve");
     }, invalidEvidence ? "button" : "button primary", busy || dirty || !!invalidEvidence));
@@ -661,6 +744,7 @@ async function runAction(action, stage, options = {}) {
     const result = await api(`/api/runs/${encodeURIComponent(selected)}/actions`, {action, expected_review: current.review_token, ...(stage ? {stage} : {}), ...options,
       ...(options.coverage_decision ? {expected_coverage: current.summary.coverage?.assessment_signature} : {})});
     activeJob = result.job.id; artifact = null; editing = dirty = false;
+    if (action === "approve") $("#relay-board")?.scrollIntoView({behavior: relayMotion.matches ? "instant" : "smooth", block: "start"});
     toast(action === "pause" ? "Pause requested. The current stage will finish, then wait for review." : action === "reopen_evidence" ? "Reopening saved Evidence for review. No external calls will be made." : action === "restore_evidence" ? "Restoring approved records for review. Current candidates will be archived; no external calls will be made." : "Execution queued. Progress will update automatically.");
     await refresh(true);
   } catch (error) { toast(error.message, true); }

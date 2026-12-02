@@ -1,0 +1,120 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const relay = () => require("../dashboard/static/relay.js");
+const ids = ["01_scope", "02_discover", "03_read", "04_evidence", "05_draft", "06_verify"];
+function run(pending = "01_scope", status = "awaiting_review", extra = {}) {
+  return {
+    run_id: "run-a",
+    manifest: {pending_stage: pending, status},
+    stages: ids.map((id) => ({id, status: id < pending ? "complete" : id === pending ? "review" : "queued"})),
+    jobs: [],
+    ...extra,
+  };
+}
+
+test("a review holds the baton at the pending stage", () => {
+  const result = relay().describe(run("03_read"));
+  assert.equal(result.leg, 2);
+  assert.equal(result.phase, "review");
+  assert.equal(result.approved, 2);
+});
+test("inspecting another stage cannot move the baton", () => {
+  assert.equal(relay().describe({...run("04_evidence"), stageIndex: 0}).leg, 3);
+});
+test("a failure keeps the baton at the failed stage", () => {
+  const result = relay().describe(run("04_evidence", "failed"));
+  assert.equal(result.leg, 3);
+  assert.equal(result.phase, "failed");
+});
+test("a queued job does not claim that a leg is running", () => {
+  assert.equal(relay().describe(run("02_discover", "running", {jobs: [{status: "queued"}]})).phase, "queued");
+});
+test("an executing job runs even while its prior review manifest is saved", () => {
+  assert.equal(relay().describe(run("02_discover", "awaiting_review", {jobs: [{status: "running"}]})).phase, "running");
+});
+test("six prior approvals do not finish a new follow-up round", () => {
+  const data = run("02_discover");
+  data.stages = ids.map((id) => ({id, status: "complete"}));
+  assert.equal(relay().describe(data).leg, 1);
+  assert.equal(relay().describe(data).phase, "review");
+});
+test("only a completed manifest carries the baton over the finish line", () => {
+  const result = relay().describe(run(null, "complete"));
+  assert.equal(result.leg, 6);
+  assert.equal(result.phase, "complete");
+});
+test("follow-up returns from Evidence to Discover", () => {
+  const before = relay().describe(run("04_evidence"));
+  const after = relay().describe(run("02_discover"));
+  assert.equal(relay().handoff(before, after), "return");
+});
+test("approval passes the baton forward", () => {
+  assert.equal(relay().handoff(relay().describe(run()), relay().describe(run("02_discover"))), "forward");
+});
+test("final approval has its own finish transition", () => {
+  assert.equal(relay().handoff(relay().describe(run("06_verify")), relay().describe(run(null, "complete"))), "finish");
+});
+test("polling and view changes do not repeat a handoff", () => {
+  const before = relay().describe(run());
+  assert.equal(relay().handoff(before, relay().describe(run("01_scope", "running"))), null);
+});
+test("switching runs never invents a baton pass", () => {
+  const before = relay().describe(run());
+  const after = relay().describe(run("05_draft", "running", {run_id: "run-b"}));
+  assert.equal(relay().handoff(before, after), null);
+  assert.equal(relay().handoff(null, after), null);
+});
+test("reduced motion keeps the real position without an animation", () => {
+  const before = relay().describe(run());
+  const after = relay().describe(run("02_discover"));
+  assert.equal(after.leg, 1);
+  assert.equal(relay().handoff(before, after, true), null);
+});
+test("the starting view is a preview rather than a running research task", () => {
+  const result = relay().describe(null);
+  assert.equal(result.phase, "preview");
+  assert.equal(result.approved, 0);
+});
+test("export holds the last approved leg until the completed manifest is saved", () => {
+  const data = run(null, "running");
+  data.manifest.reviews = [{stage: "06_verify", generation: 1}];
+  data.manifest.generation = 1;
+  data.stages = ids.map(id => ({id, status: "complete"}));
+  assert.equal(relay().describe(data).leg, 5);
+});
+test("routing after Evidence approval does not invent a Draft leg", () => {
+  const data = run(null, "running");
+  data.manifest.reviews = [{stage: "04_evidence", generation: 1}];
+  data.manifest.generation = 1;
+  assert.equal(relay().describe(data).leg, 3);
+});
+test("a new rerun generation starts at its entry stage, not an old approval", () => {
+  const data = run(null, "running");
+  data.manifest = {...data.manifest, generation: 2, entry_stage: "05_draft", reviews: [{stage: "06_verify", generation: 1}]};
+  assert.equal(relay().describe(data).leg, 4);
+});
+test("a saved running manifest without an active worker is interrupted", () => {
+  const result = relay().describe(run("05_draft", "running"));
+  assert.equal(result.leg, 4);
+  assert.equal(result.phase, "interrupted");
+});
+test("reduced motion still recenters the track and reports the real handoff", () => {
+  const before = relay().describe(run());
+  const after = relay().describe(run("06_verify"));
+  assert.deepEqual(relay().presentation(before, after, true), {
+    pass: "forward", animate: false, scroll: true,
+  });
+});
+test("opening a saved later leg centers it immediately without a fictional pass", () => {
+  const after = relay().describe(run("06_verify"));
+  assert.deepEqual(relay().presentation(null, after, false), {
+    pass: null, animate: false, scroll: true,
+  });
+});
+test("stable polling leaves the current track scroll and animation alone", () => {
+  const before = relay().describe(run("03_read"));
+  assert.deepEqual(relay().presentation(before, relay().describe(run("03_read")), false), {
+    pass: null, animate: false, scroll: false,
+  });
+});
