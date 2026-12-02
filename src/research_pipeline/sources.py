@@ -7,12 +7,15 @@ import ipaddress
 import re
 import socket
 import ssl
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import trafilatura
 from pypdf import PdfReader
 
+from .acquisition import SourceFetchError
 from .models import Segment
 from .storage import PipelineError, now
 
@@ -44,7 +47,7 @@ def public_addresses(host: str, port: int) -> list[str]:
             entry[4][0] for entry in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         ))
     except OSError as exc:
-        raise PipelineError("Source hostname could not be resolved.") from exc
+        raise SourceFetchError("Source hostname could not be resolved.", retryable=True) from exc
     if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
         raise PipelineError("Source resolves to a non-public network address.")
     return addresses
@@ -94,7 +97,26 @@ def fetch_public(url: str, max_bytes: int) -> dict:
                 current = canonical_url(urljoin(current, location))
                 continue
             if response.status != 200:
-                raise PipelineError(f"Source returned HTTP {response.status}.")
+                retry_after = None
+                value = response.getheader("Retry-After")
+                if value:
+                    try:
+                        retry_after = max(0, int(value))
+                    except ValueError:
+                        try:
+                            date = parsedate_to_datetime(value)
+                            if date.tzinfo is None:
+                                date = date.replace(tzinfo=timezone.utc)
+                            retry_after = max(0, (date - datetime.now(timezone.utc)).total_seconds())
+                        except (TypeError, ValueError, OverflowError):
+                            pass
+                retryable = response.status in {408, 429, 500, 502, 503, 504}
+                kind = "rate_limited" if response.status == 429 else (
+                    "access_denied" if response.status in {401, 403} else "http_error"
+                )
+                raise SourceFetchError(f"Source returned HTTP {response.status}.",
+                                       status=response.status, kind=kind, retryable=retryable,
+                                       retry_after=retry_after)
             if response.getheader("Content-Encoding", "identity") != "identity":
                 raise PipelineError("Source ignored the uncompressed download request.")
             content_type = response.getheader("Content-Type", "").split(";")[0].lower()
@@ -110,7 +132,7 @@ def fetch_public(url: str, max_bytes: int) -> dict:
                 "body": base64.b64encode(body).decode(), "retrieved_at": now(),
             }
         except (OSError, http.client.HTTPException) as exc:
-            raise PipelineError("Source download failed or timed out.") from exc
+            raise SourceFetchError("Source download failed or timed out.", retryable=True) from exc
         finally:
             connection.close()
     raise PipelineError("Source exceeded the redirect limit.")

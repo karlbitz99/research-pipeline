@@ -40,3 +40,18 @@ If comparing with a simpler workflow, hold the question, sources, model, and rev
 criteria constant. Record input size and reviewer time. Several repetitions are needed
 before drawing conclusions from nondeterministic model output. The project contains no
 measured claim that the hybrid outperforms filesystem-only ICM or a single prompt.
+
+## Argument and traceability review
+
+For a final report, also assess these criteria on the rubric's existing scale:
+
+- Main claim: answers the question with a scope and certainty justified by the evidence.
+- Supporting paragraphs: each has a focused point, nearby citations, and an explanation
+  connecting evidence to the point, with attribution and relevant caveats.
+- Conclusion: follows from the body and introduces no new unsupported facts.
+- References: identify actual source titles, URLs, and known dates without invented metadata.
+- Traceability: each citation reaches an approved evidence record, exact excerpt, source
+  snapshot, and page/normalized segment; multiple records from one source are recognized.
+
+Heading-presence and excerpt-matching checks help locate review work. They do not score
+argument quality, independence, or truth automatically. See [the report guide](report-quality.md).

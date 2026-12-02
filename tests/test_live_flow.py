@@ -10,11 +10,17 @@ def test_live_graph_with_mocked_service_boundaries(workspace, monkeypatch):
     """Exercises live-mode accounting and wiring, without claiming a live service test."""
     monkeypatch.setenv("HF_TOKEN", "hf_DUMMY")
     monkeypatch.setenv("SERPAPI_API_KEY", "DUMMY")
+    payload = read_json(workspace / "fixtures/architecture.json")
+    for index, source in enumerate(payload["sources"]):
+        source["url"] = source["url"].replace("example.org", f"source{index}.example.org")
+    write_json(workspace / "fixtures/architecture.json", payload)
     fixture = FixtureClient(workspace / "fixtures/architecture.json")
     monkeypatch.setattr(LiveClient, "model", lambda self, request: fixture.model(request))
     monkeypatch.setattr(LiveClient, "search", lambda self, request: fixture.search(request))
     monkeypatch.setattr(LiveClient, "fetch", lambda self, request: fixture.fetch(request))
-    path = make_run(workspace, ResearchBrief(question=fixture.fixture["question"]), "live", Settings())
+    settings = Settings()
+    settings.limits.target_sources = 2
+    path = make_run(workspace, ResearchBrief(question=fixture.fixture["question"]), "live", settings)
     runtime = Runtime(workspace, path)
     runtime.execute(auto_approve=True)
     assert runtime.manifest.status == "complete"
@@ -47,13 +53,13 @@ def test_audit_flags_cannot_bypass_mechanical_checks(new_run):
     runtime.execute()
     for _ in range(4):
         runtime.execute(resume=True)
-    path = runtime.run / "05_draft/draft.md"
-    path.write_text(path.read_text().replace("[E1]", "[E999]"))
     runtime.execute(resume=True)
     assert runtime.manifest.pending_stage == "06_verify"
+    path = runtime.run / "05_draft/draft.md"
+    path.write_text(path.read_text().replace("[E1]", "[E999]"))
     path = runtime.run / "06_verify/audit.json"
     audit = read_json(path)
-    assert audit["mechanical_issues"]
+    assert not audit["mechanical_issues"]
     audit["mechanical_issues"] = []
     write_json(path, audit)
     with pytest.raises(PipelineError, match="unknown evidence"):

@@ -13,7 +13,8 @@ flowchart TD
     D --> E[Human review]
     E --> F[03 Read: public fetch and text extraction]
     F --> G[Human review]
-    G --> H[04 Evidence: model]
+    G -->|Coverage decision accepted| H[04 Evidence: model]
+    G -->|Find more: at most one acquisition recovery| D
     H --> I[Human review]
     I -->|Gaps and available budget: at most once| D
     I --> J[05 Draft: model]
@@ -46,8 +47,8 @@ model actually saw. Prompt recordings capture the complete request and parameter
 
 ## Graph state, files, and checkpoints
 
-Graph state contains small control values: entry stage, review stage, follow-up round,
-and routing decisions. Files contain the research. SQLite stores graph checkpoints
+Graph state contains small control values: entry stage, review stage, total pass index,
+separate acquisition/semantic round counters, and routing decisions. Files contain the research. SQLite stores graph checkpoints
 under an execution thread ID derived from the run and generation.
 
 A stage node generates files. Its separate review node calls `interrupt()` first.
@@ -64,9 +65,9 @@ provides local persistence, not a substitute for the human-readable artifacts.
 | --- | --- | --- |
 | 01 | `plan.json` | `plan.md` |
 | 02 | `sources.json` | Original tool responses in recordings |
-| 03 | `sources.json`, `texts/*.md` | Selected `documents.json` |
-| 04 | `evidence.json` | `evidence.md` |
-| 05 | `draft.md` | Final linked report after verification |
+| 03 | `sources.json`, `coverage.json`, `texts/*.md` | Selected `documents.json` |
+| 04 | `evidence.json` | `evidence.md`, deterministic `passages.json`, prior approved records |
+| 05 | Narrative in `draft.md` | `composition.json`, generated references/trail; final linked report |
 | 06 | Semantic commentary in `audit.json` | Mechanical checks recomputed on approval |
 
 Stage 03 regenerates its selected document view after review, so text corrections
@@ -82,9 +83,30 @@ to change it, or edit the scoped plan at its review gate.
 
 ## Source processing and model boundaries
 
-SerpApi returns candidate URLs. Local documents take priority; web candidates retain
-SerpApi's result order after canonical URL deduplication. The prototype does not claim
-that search rank measures source quality. Review relevance and diversity yourself.
+SerpApi returns candidate URLs. Discover pools permitted queries, canonicalizes URLs,
+and keeps query provenance. Explicit local documents take priority. Web ranking combines
+lexical relevance, a small education/government domain heuristic, stable search-order ties,
+and host diversity. These are review aids, not proof of quality. Selected sources and
+reserve candidates share a bounded pool.
+
+Read replaces inaccessible, unsupported, or duplicate text from reserves, within the
+processed-source and download-attempt caps. Only selected nonempty extracted documents
+count toward coverage. Normalized text hashes remove exact duplicates; distinct host/local
+origins are a baseline for diversity, not proof of editorial independence. Partial context
+selection remains usable with segment counts and omissions recorded.
+
+`coverage.json` is recomputed at Read review from the catalog and actual normalized text.
+Its signature prevents a stale limited-coverage acknowledgment from approving changed data.
+Insufficient coverage pauses automatic execution before Evidence. A reviewer can request
+one acquisition recovery round, add a snapshotted document in a derived run, or accept
+limited coverage with a reason. No usable text always blocks Evidence. The one separate
+semantic follow-up after Evidence remains bounded by the same cumulative budgets.
+
+The source policy classifies access denial, temporary network/server errors, unsupported
+extraction, and exact duplicate content separately. Only transient failures receive one
+retry, with a bounded Retry-After wait. Failed 403 responses are cached and are not retried
+automatically. Failure/replacement history and explicit coverage decisions reach the audit
+and report. See [source guardrails](source-guardrails.md) for limits and commands.
 
 The fetcher accepts public HTTP(S) locations, validates every redirect and resolved
 address, connects to that validated address, validates TLS, and limits download size.
@@ -123,3 +145,39 @@ Actual request counters stay zero during replay; `replay_budget` records the ori
 logical budget. Reports can match byte-for-byte while run IDs, manifests, review times,
 and cache statistics differ. Reproducibility assumes the pinned code/dependencies and
 unaltered saved artifacts; it is not a promise about new live model generations.
+
+## Versioned runs and guarded copies
+
+New runs use schema version 3 and `report_format: structured-v1`. Known version-1 and
+version-2 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
+missing frozen contracts use the corresponding trusted workspace snapshot. This preserves
+old checkpoints and byte-identical replay without applying new graph or report contracts
+to their saved responses. Unknown implementation hashes stop
+with a version error; manifests cannot select arbitrary Python modules.
+
+A guarded copy is an explicit new run. It validates and inherits the unchanged approved
+Scope, copies explicit inputs and integrity-checked recordings, and starts at Discover.
+Imported responses have zero new-run request cost, with original request counts retained
+as provenance. Its `derived_from` and inherited review identify the source run. A document
+upload creates the same kind of copy, keeping the original brief and history intact.
+
+## Automatic report and provenance contract
+
+Evidence interpretation uses `EvidenceSelections`: the model selects stable passage IDs,
+while Python copies exact, contiguous source text and assigns evidence IDs. Passages are
+bounded to 600 characters, with saved offsets into the selected source segment. A follow-up
+loads the integrity-checked prior approval, revalidates it against current text, preserves
+its records and IDs, and appends additional interpretations. Explicit reruns create a new
+generation and may regenerate Evidence.
+
+Draft inference returns `ReportComposition`, with separate main-claim, supporting-paragraph,
+conclusion, disagreement, and limitation fields. Every factual paragraph field names approved
+evidence IDs. Python owns Markdown layout, references, exact quotation trails, original URLs,
+retrieval times, and PDF-page/normalized-segment labels. Unknown passage/evidence IDs receive
+one feedback retry within the existing request budget. There are no extra normal model calls.
+
+The authoritative narrative remains editable Markdown. Approval checks required section
+order and paragraph citations, then rebuilds the bounded generated provenance region. Verify
+rechecks those properties and asks the model about semantic support. Export writes a linked
+report and `traceability.json` mapping narrative paragraphs to evidence and source records.
+These are project additions to ICM's handoffs, not empirical guarantees from the ICM paper.

@@ -1,0 +1,67 @@
+{
+  "validated_at": "2026-12-01T20:47:05.319547+00:00",
+  "automated_tests": {
+    "passed": 115,
+    "failed": 0
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "git_diff_whitespace": "passed"
+  },
+  "recovery": {
+    "run_id": "2026-12-01-017a49e49f",
+    "status": "awaiting_review",
+    "pending_stage": "04_evidence",
+    "evidence_records": 5,
+    "citation_issues": [],
+    "usage_unchanged": true,
+    "usage": {
+      "model_requests": 1,
+      "search_requests": 0,
+      "fetch_requests": 2,
+      "cache_hits": 5,
+      "prompt_tokens": 4683,
+      "completion_tokens": 3168,
+      "external_requests": 3
+    },
+    "before_sha256": "7a1d363b3dc982e3379d9f1a226a5f5a5f439678779bf6c4ce0dab40d3acfa8d",
+    "after_sha256": "b7ba3ed1ea8b2385bd53186072107a49b663b6397cda55230361076d99e9d50c",
+    "upstream_approvals_unchanged": true,
+    "new_external_calls": 0
+  },
+  "original_response_preserved": true,
+  "source_text_and_upstream_approvals_unchanged": true,
+  "correction_actor": "assistant; awaiting independent user review",
+  "mechanical_validation_does_not_establish_semantic_truth": true,
+  "core_implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+  "core_modules_changed_for_this_fix": false,
+  "browser_checks": {
+    "corrected_live_run_inspected_without_approval": true,
+    "five_of_five_citation_checks_visible": true,
+    "synthetic_qa_run": "2026-12-01-fd7c49c3ce",
+    "failing_quote_and_cited_segment_displayed": true,
+    "failed_review_reopened_without_external_calls": true,
+    "approval_disabled_for_mismatched_quote": true,
+    "edit_validate_save_restored_approval": true,
+    "corrected_offline_review_resumed_into_draft": true,
+    "qa_external_requests": 0,
+    "temporary_qa_tab_closed": true
+  },
+  "live_run_final": {
+    "status": "awaiting_review",
+    "pending_stage": "04_evidence",
+    "usage": {
+      "model_requests": 1,
+      "search_requests": 0,
+      "fetch_requests": 2,
+      "cache_hits": 5,
+      "prompt_tokens": 4683,
+      "completion_tokens": 3168,
+      "external_requests": 3
+    }
+  },
+  "live_evidence_sha256": "b7ba3ed1ea8b2385bd53186072107a49b663b6397cda55230361076d99e9d50c",
+  "new_live_requests_during_repair": 0,
+  "complete_live_report": "not generated; saved Evidence awaits user review"
+}

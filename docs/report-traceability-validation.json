@@ -1,0 +1,62 @@
+{
+  "validated_at": "2026-12-01T21:47:37.492647+00:00",
+  "automated_tests": {
+    "passed": 132,
+    "failed": 0
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "git_diff_whitespace": "passed"
+  },
+  "run_id": "2026-12-01-017a49e49f",
+  "revision_file": "report.reviewed.md",
+  "revision_sha256": "95a426c803c3af78e20856c0aba94e5be4b0bc1408a45e97566efbdf8d1e2052",
+  "structure": {
+    "main_claim": true,
+    "supporting_analysis": true,
+    "conclusion": true,
+    "references": true
+  },
+  "cited_sources": 4,
+  "cited_evidence_records": 6,
+  "mechanical_issues": [],
+  "original_report_evidence_sources_audit_and_manifest_unchanged": true,
+  "usage_unchanged": {
+    "model_requests": 4,
+    "search_requests": 2,
+    "fetch_requests": 3,
+    "cache_hits": 5,
+    "prompt_tokens": 14964,
+    "completion_tokens": 6752,
+    "external_requests": 9
+  },
+  "new_research_requests": 0,
+  "saved_response_replay": {
+    "run_id": "2026-12-01-replay-1a59974f",
+    "original_run": "2026-12-01-017a49e49f",
+    "original_report_byte_identical": true,
+    "external_requests": 0,
+    "status": "complete",
+    "report_sha256": "c57bf5ac441a2a0a52099a94b568de2a47971626bec02f1e3db08f77e3f7493a"
+  },
+  "browser_checks": {
+    "editorial_revision_opens_by_default": true,
+    "main_claim_supporting_paragraphs_conclusion_references_visible": true,
+    "source_cards_group_four_cited_sources": true,
+    "citation_inspector_shows_claim_quote_source_url_and_location": true,
+    "webpage_saved_segment_navigation": true,
+    "pdf_page_12_and_segment_display": true,
+    "original_and_revised_views_available": true,
+    "revision_markdown_source_matches_displayed_version": true,
+    "outline_navigates_to_conclusion_and_main_claim": true,
+    "narrow_dialog_and_desktop_report_inspected": true,
+    "viewport_override_reset": true
+  },
+  "guidance_updates": [
+    "stages/05_draft/CONTEXT.md",
+    "stages/06_verify/CONTEXT.md",
+    "references/research-policy.md"
+  ],
+  "limitations": "Editorial revision by assistant, based on approved evidence. No new independent model review or source research. Structure checks identify headings; exact matching and hashes establish provenance, not truth or semantic support. Existing frozen prompts and original replay remain unchanged."
+}

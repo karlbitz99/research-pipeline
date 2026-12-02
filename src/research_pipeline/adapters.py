@@ -3,19 +3,25 @@
 import base64
 import json
 import os
+import time
 from pathlib import Path
 
 import httpx
 from huggingface_hub import InferenceClient
 from pydantic import BaseModel, ValidationError
 
+from .acquisition import FetchBudgetExceeded, SourceFetchError, classify_failure
 from .context import artifacts_from_messages
-from .models import Documents, EvidenceSet, ResearchPlan, RunManifest
+from .models import EvidenceSet, ResearchPlan, RunManifest
 from .sources import fetch_public
 from .storage import PipelineError, canonical, digest, read_json, scrub, write_json
 
 
 class RetryableError(PipelineError):
+    pass
+
+
+class ModelContentError(PipelineError):
     pass
 
 
@@ -75,39 +81,44 @@ class FixtureClient:
                 selection_criteria=["Prefer primary sources in live research", "Expose limitations"],
             ).model_dump()
         elif stage == "04_evidence":
-            documents = Documents.model_validate(artifacts["03_read/documents.json"])
+            passages = artifacts["04_evidence/passages.json"]["passages"]
             items = []
             for fact in self.fixture["facts"]:
                 source = self.fixture["sources"][fact["source"]]
                 quote = source["paragraphs"][fact["paragraph"]]
-                for document in documents.documents:
-                    if document.source.location != source["url"]:
-                        continue
-                    for segment in document.segments:
-                        if quote in segment.text:
-                            items.append({
-                                "id": f"E{len(items) + 1}", "claim": fact["claim"],
-                                "source_id": document.source.id, "segment_id": segment.id,
-                                "excerpt": quote, "kind": fact["kind"],
-                                "explanation": "Scripted teaching interpretation; requires human review.",
-                            })
-            result = {"items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
+                for passage in passages:
+                    if passage["source_id"] == source_id(source["url"]) and quote in passage["text"]:
+                        items.append({
+                            "passage_id": passage["id"], "claim": fact["claim"],
+                            "kind": fact["kind"],
+                            "explanation": "Scripted teaching interpretation; requires human review.",
+                        })
+                        break
+            result = {"new_items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
         elif stage == "05_draft":
             evidence = EvidenceSet.model_validate(artifacts["04_evidence/evidence.json"])
             plan = ResearchPlan.model_validate(artifacts["01_scope/plan.json"])
-            lines = [f"# {plan.question}", "", "## Summary", "",
-                     "This scripted example demonstrates the research pipeline's handoffs. "
-                     "Its synthetic sources do not answer the question through fresh research.",
-                     "", "## Findings", ""]
-            for item in evidence.items:
-                lines.append(f"- **{item.kind}**: {item.claim} [{item.id}]")
-            if not evidence.items:
-                lines.append("No supported findings were available.")
-            lines += ["", "## Disagreements", "",
-                      "Review records labeled conflict and compare their measurement or scope.",
-                      "", "## Limitations and open questions", ""]
-            lines += [f"- {gap}" for gap in evidence.gaps]
-            result = {"markdown": "\n".join(lines) + "\n"}
+            result = {
+                "title": plan.question,
+                "main_claim": {"text": "The selected synthetic teaching evidence illustrates: " +
+                               evidence.items[0].claim,
+                               "evidence_ids": [evidence.items[0].id]},
+                "supporting_paragraphs": [
+                    {"heading": f"Teaching finding {item.id}",
+                     "text": f"{item.kind.capitalize()}: {item.claim} {item.explanation}",
+                     "evidence_ids": [item.id]} for item in evidence.items
+                ],
+                "conclusion": {"text": "This scripted example illustrates a qualified synthesis: " +
+                               evidence.items[0].claim +
+                               " It does not establish fresh research findings.",
+                               "evidence_ids": [evidence.items[0].id]},
+                "disagreements": [
+                    {"text": item.claim, "evidence_ids": [item.id]}
+                    for item in evidence.items if item.kind == "conflict"
+                ],
+                "limitations": self.fixture["gaps"] +
+                    ["Synthetic teaching sources only; no model has evaluated semantic support."],
+            }
         elif stage == "06_verify":
             result = {
                 "summary": "Scripted review only; no model has evaluated semantic support.",
@@ -191,7 +202,9 @@ class Recorder:
                 digest(canonical(saved["response"])) != saved["response_sha256"]
             ):
                 raise PipelineError("A recording failed its integrity check.")
-            if saved["response"]["ok"] or self.manifest.mode == "replay":
+            terminal_fetch = (kind == "fetch" and not saved["response"]["ok"] and
+                              not saved["response"].get("retryable", False))
+            if saved["response"]["ok"] or self.manifest.mode == "replay" or terminal_fetch:
                 if self.manifest.mode == "replay":
                     field = f"{kind}_requests"
                     previous = self.manifest.replay_budget.get(field, 0)
@@ -200,10 +213,17 @@ class Recorder:
                 self.persist()
                 return self.unpack(saved["response"])
         if self.manifest.mode == "replay":
+            field = {"model": "model_requests", "search": "search_requests", "fetch": "fetch_requests"}[kind]
+            if self.manifest.replay_budget.get(field, 0) >= getattr(self.manifest.settings.limits, field):
+                if kind == "fetch":
+                    raise FetchBudgetExceeded("The download-attempt budget is exhausted; the run is saved.")
+                raise PipelineError(f"The {kind} request limit is exhausted; the run is saved.")
             raise CacheMiss(f"Strict replay cache miss for {kind}: {key[:12]}. No external call made.")
         usage, limits = self.manifest.usage, self.manifest.settings.limits
         field = {"model": "model_requests", "search": "search_requests", "fetch": "fetch_requests"}[kind]
-        if kind != "fetch" and getattr(usage, field) >= getattr(limits, field):
+        if getattr(usage, field) >= getattr(limits, field):
+            if kind == "fetch":
+                raise FetchBudgetExceeded("The download-attempt budget is exhausted; the run is saved.")
             raise PipelineError(f"The {kind} request limit is exhausted; the run is saved.")
         setattr(usage, field, getattr(usage, field) + 1)
         if self.manifest.mode == "live":
@@ -215,6 +235,9 @@ class Recorder:
         except PipelineError as exc:
             from .storage import safe_error
             response = {"ok": False, "error": safe_error(exc), "retryable": isinstance(exc, RetryableError)}
+            if isinstance(exc, SourceFetchError):
+                response.update(error_type="source", status=exc.status, failure_kind=exc.kind,
+                                retryable=exc.retryable, retry_after=exc.retry_after)
         write_json(path, {"kind": kind, "request": request, "response": response,
                           "request_count": getattr(usage, field),
                           "response_sha256": digest(canonical(response))})
@@ -233,10 +256,15 @@ class Recorder:
     def unpack(response: dict) -> dict:
         if response["ok"]:
             return response["data"]
+        if response.get("error_type") == "source":
+            raise SourceFetchError(response["error"], status=response.get("status"),
+                                   kind=response.get("failure_kind", "temporary"),
+                                   retryable=response.get("retryable", False),
+                                   retry_after=response.get("retry_after"))
         error = RetryableError if response.get("retryable") else PipelineError
         raise error(response["error"])
 
-    def model(self, stage: str, messages: list[dict], schema: type[BaseModel]) -> BaseModel:
+    def model(self, stage: str, messages: list[dict], schema: type[BaseModel], validator=None) -> BaseModel:
         settings = self.manifest.settings
         for attempt in range(2):
             request = {
@@ -248,15 +276,22 @@ class Recorder:
             try:
                 result = self.call("model", request)
                 parsed = schema.model_validate_json(result["content"])
+                problems = validator(parsed) if validator else []
+                if problems:
+                    raise ModelContentError("; ".join(problems))
                 if self.manifest.mode == "live":
                     self.manifest.live_integrations["hugging_face"] = "verified by live structured response"
                     self.persist()
                 return parsed
-            except (ValidationError, RetryableError) as exc:
+            except (ValidationError, RetryableError, ModelContentError) as exc:
                 if attempt == 1:
-                    raise PipelineError("Model output remained invalid or unavailable after two attempts.") from exc
-                if isinstance(exc, ValidationError):
-                    detail = exc.errors(include_input=False, include_url=False)
+                    detail = (exc.errors(include_input=False, include_url=False)
+                              if isinstance(exc, ValidationError) else str(exc))
+                    raise PipelineError("Model output remained invalid or unavailable after two attempts: "
+                                        + json.dumps(detail, default=str)[:1000]) from exc
+                if isinstance(exc, (ValidationError, ModelContentError)):
+                    detail = (exc.errors(include_input=False, include_url=False)
+                              if isinstance(exc, ValidationError) else str(exc))
                     messages = [*messages, {"role": "user", "content":
                         "The previous response failed schema validation. Return valid JSON matching "
                         f"the requested schema. Validation errors: {json.dumps(detail, default=str)}"}]
@@ -274,4 +309,25 @@ class Recorder:
         raise AssertionError("unreachable")
 
     def fetch(self, url: str) -> dict:
-        return self.call("fetch", {"url": url, "max_bytes": self.manifest.settings.limits.download_bytes})
+        for attempt in range(2):
+            request = {"url": url, "max_bytes": self.manifest.settings.limits.download_bytes}
+            if attempt:
+                request["attempt"] = attempt
+            try:
+                return self.call("fetch", request)
+            except SourceFetchError as exc:
+                wait = exc.retry_after if exc.retry_after is not None else 1
+                if (not exc.retryable or attempt == 1 or
+                        wait > self.manifest.settings.limits.retry_wait_seconds or
+                        self.manifest.usage.fetch_requests >= self.manifest.settings.limits.fetch_requests
+                        and self.manifest.mode != "replay"):
+                    raise
+                if self.manifest.mode == "live" and wait:
+                    time.sleep(wait)
+            except PipelineError as exc:
+                # Old imported recordings retain their original error text.
+                status, kind, code = classify_failure(exc)
+                if status in {"unavailable", "unsupported"}:
+                    raise SourceFetchError(str(exc), status=code, kind=kind) from exc
+                raise
+        raise AssertionError("unreachable")

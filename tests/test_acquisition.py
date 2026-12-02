@@ -1,0 +1,295 @@
+"""Guardrails use mocked service boundaries, actual graph/checkpoints, and strict replay."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from research_pipeline.acquisition import SourceFetchError
+from research_pipeline.adapters import FixtureClient, Recorder
+from research_pipeline.engine import Runtime, derive_run, make_run, replay, rerun
+from research_pipeline.models import ResearchBrief, Settings
+from research_pipeline.sources import fetch_public
+from research_pipeline.storage import PipelineError, read_json, write_json
+
+
+def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), budget=8,
+                target=3, same_host=False, repeats=False):
+    payload = read_json(workspace / "fixtures/architecture.json")
+    original = payload["sources"]
+    payload["sources"] = [{
+        "url": f"https://{'one.example.org' if same_host else f'source{index}.org'}/doc{index}",
+        "title": f"LangGraph and ICM research source {index}",
+        "paragraphs": (["Identical source content."] if repeats else
+                       [f"Distinct research source {index}: inspectable context, routing, and evidence."]),
+    } for index in range(count)]
+    payload["facts"] = []
+    write_json(workspace / "fixtures/architecture.json", payload)
+    fixture = FixtureClient(workspace / "fixtures/architecture.json")
+    events = []
+    urls = [source["url"] for source in payload["sources"]]
+
+    class Client:
+        model = fixture.model
+        search = fixture.search
+
+        def fetch(self, request):
+            index = urls.index(request["url"])
+            events.append(index)
+            if index in blocked:
+                raise SourceFetchError("Source returned HTTP 403.", status=403, kind="access_denied")
+            if index in temporary and events.count(index) == 1:
+                raise SourceFetchError("Source returned HTTP 429.", status=429, kind="rate_limited",
+                                       retryable=True, retry_after=2)
+            return fixture.fetch(request)
+
+    client = Client()
+    monkeypatch.setattr("research_pipeline.engine.LiveClient", lambda manifest: client)
+    monkeypatch.setattr("research_pipeline.adapters.time.sleep", lambda delay: None)
+    settings = Settings()
+    settings.limits.target_sources, settings.limits.fetch_requests = target, budget
+    path = make_run(workspace, ResearchBrief(question=payload["question"]), "live", settings)
+    runtime = Runtime(workspace, path)
+    runtime.execute()
+    runtime.execute(resume=True)
+    runtime.execute(resume=True)
+    return runtime, events, original
+
+
+def accept_limited(runtime, reason="The user accepts a narrow demonstration with these available sources."):
+    path = runtime.run / "03_read/coverage.json"
+    data = read_json(path)
+    data.update(decision="continue_limited", reason=reason)
+    write_json(path, data)
+
+
+def test_403s_are_replaced_and_not_counted_as_usable(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, blocked=(0, 1))
+    inventory = read_json(runtime.run / "03_read/sources.json")
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert calls == [0, 1, 2, 3, 4]
+    assert coverage["usable_sources"] == 3 and coverage["sufficient"]
+    assert len(inventory["sources"]) == 5
+    assert [source["status"] for source in inventory["sources"][:2]] == ["unavailable"] * 2
+    assert len(inventory["replacements"]) == 2
+    assert len(inventory["candidates"]) == 1
+    assert runtime.manifest.usage.fetch_requests == 5
+    assert runtime.manifest.usage.model_requests == 1
+    runtime.execute(resume=True, auto_approve=True)
+    copied = replay(workspace, runtime.run)
+    assert copied.manifest.status == "complete"
+    assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+    assert copied.manifest.usage.external_requests == 0
+
+
+def test_terminal_access_denials_are_not_downloaded_again_on_rerun(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, blocked=(0, 1))
+    before = list(calls)
+    rerun(workspace, runtime.run, "03_read")
+    assert calls == before
+    assert runtime.manifest.usage.fetch_requests == 5
+
+
+def test_transient_failure_honors_retry_after_and_records_both_attempts(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, temporary=(0,))
+    assert calls == [0, 0, 1, 2]
+    assert runtime.manifest.usage.fetch_requests == 4
+    inventory = read_json(runtime.run / "03_read/sources.json")
+    assert inventory["sources"][0]["attempts"] == 2
+    runtime.execute(resume=True, auto_approve=True)
+    assert (replay(workspace, runtime.run).run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+
+
+def test_fetch_budget_stops_replacements_and_requires_a_choice(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, blocked=(0, 1), budget=3)
+    assert calls == [0, 1, 2]
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert coverage["usable_sources"] == 1 and not coverage["sufficient"]
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        runtime.execute(resume=True)
+    assert runtime.manifest.status == "awaiting_review"
+    assert runtime.manifest.usage.model_requests == 1
+    assert not runtime.can_find_more()
+    accept_limited(runtime)
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    assert "Limited source coverage explicitly accepted" in (runtime.run / "report.md").read_text()
+    assert "HTTP 403" in (runtime.run / "report.md").read_text()
+    copied = replay(workspace, runtime.run)
+    assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+
+
+def test_zero_documents_cannot_be_overridden_with_limited_choice(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, blocked=range(6))
+    assert len(calls) == 6
+    accept_limited(runtime)
+    with pytest.raises(PipelineError, match="No usable source text"):
+        runtime.execute(resume=True)
+    assert not (runtime.run / "04_evidence/evidence.json").exists()
+
+
+def test_forged_coverage_flag_and_stale_acknowledgement_are_recomputed(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, blocked=(0, 1), budget=3)
+    path = runtime.run / "03_read/coverage.json"
+    data = read_json(path)
+    data.update(sufficient=True, usable_sources=99)
+    write_json(path, data)
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        runtime.execute(resume=True)
+    assert read_json(path)["usable_sources"] == 1
+    accept_limited(runtime)
+    text = next((runtime.run / "03_read/texts").glob("*.md"))
+    text.write_text(text.read_text() + "\nAdditional reviewed source text.\n")
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        runtime.execute(resume=True)
+    assert read_json(path)["decision"] == "pending"
+
+
+def test_same_origin_and_duplicate_content_do_not_establish_coverage(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, same_host=True)
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert coverage["distinct_origins"] == 1 and not coverage["sufficient"]
+    assert len(read_json(runtime.run / "03_read/documents.json")["documents"]) == 6
+
+
+def test_identical_text_at_different_urls_is_counted_once(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, repeats=True)
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert coverage["usable_sources"] == 1
+    assert any(source["status"] == "duplicate" for source in read_json(runtime.run / "03_read/sources.json")["sources"])
+
+
+def test_one_recovery_round_is_bounded_and_replayable(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, count=2, target=3)
+    assert runtime.can_find_more()
+    path = runtime.run / "03_read/coverage.json"
+    data = read_json(path)
+    data.update(decision="find_more")
+    write_json(path, data)
+    runtime.execute(resume=True)
+    assert runtime.manifest.pending_stage == "02_discover"
+    runtime.execute(resume=True)
+    assert runtime.manifest.acquisition_round == 1
+    assert not runtime.can_find_more()
+    accept_limited(runtime)
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    assert len(runtime.manifest.reviews) == 8
+    copied = replay(workspace, runtime.run)
+    assert copied.manifest.acquisition_round == 1
+    assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+
+
+def test_derivation_inherits_scope_rebases_cache_counts_and_keeps_source_untouched(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, blocked=(0, 1), budget=3)
+    original = (runtime.run / "manifest.json").read_bytes()
+    settings = Settings()
+    settings.limits.target_sources = 3
+    derived = derive_run(workspace, runtime.run, settings, ("provided.md", b"An explicit local document with additional research text."))
+    copied = Runtime(workspace, derived)
+    copied.execute()
+    assert copied.manifest.pending_stage == "02_discover"
+    assert copied.manifest.usage.model_requests == 0
+    assert copied.manifest.usage.search_requests == 0
+    assert copied.manifest.derived_from == runtime.run.name
+    assert (runtime.run / "manifest.json").read_bytes() == original
+    copied.execute(resume=True)
+    assert read_json(derived / "03_read/coverage.json")["sufficient"]
+    copied.execute(resume=True, auto_approve=True)
+    assert copied.manifest.status == "complete"
+    assert (replay(workspace, derived).run / "report.md").read_bytes() == (derived / "report.md").read_bytes()
+
+
+def test_retry_after_beyond_wait_cap_does_not_sleep_or_repeat(new_run, monkeypatch):
+    runtime = new_run()
+    calls, waits = [], []
+
+    class Client:
+        def fetch(self, request):
+            calls.append(request)
+            raise SourceFetchError("Source returned HTTP 429.", status=429, retryable=True, retry_after=120)
+
+    monkeypatch.setattr("research_pipeline.adapters.time.sleep", waits.append)
+    recorder = Recorder(runtime.run, runtime.manifest, runtime.save, Client())
+    with pytest.raises(SourceFetchError):
+        recorder.fetch("https://example.org/document")
+    assert len(calls) == 1 and waits == []
+
+
+def test_candidates_come_from_every_query_before_selection(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch)
+    inventory = read_json(runtime.run / "02_discover/sources.json")
+    all_candidates = inventory["sources"] + inventory["candidates"]
+    assert len(all_candidates) == 6
+    assert all(len(source["discovery_queries"]) == 2 for source in all_candidates)
+    assert all(source["rank_reason"] for source in all_candidates)
+
+
+@pytest.mark.parametrize("status,retry_after,retryable", [(403, None, False), (429, "2", True), (503, "120", True)])
+def test_http_status_and_retry_after_are_preserved(monkeypatch, status, retry_after, retryable):
+    class Response:
+        def __init__(self):
+            self.status = status
+
+        def getheader(self, name, default=None):
+            return retry_after if name == "Retry-After" else default
+
+    class Connection:
+        def __init__(self, *args):
+            pass
+
+        def request(self, *args, **kwargs):
+            pass
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("research_pipeline.sources.public_addresses", lambda *args: ["8.8.8.8"])
+    monkeypatch.setattr("research_pipeline.sources.PinnedHTTPConnection", Connection)
+    with pytest.raises(SourceFetchError) as error:
+        fetch_public("https://example.org/document", 1000)
+    assert error.value.status == status
+    assert error.value.retryable == retryable
+    assert error.value.retry_after == (int(retry_after) if retry_after else None)
+
+
+def test_cli_records_explicit_limited_coverage_in_separate_process(new_run, workspace):
+    runtime = new_run()
+    runtime.execute()
+    runtime.execute(resume=True)
+    path = runtime.run / "02_discover/sources.json"
+    data = read_json(path)
+    data["sources"], data["candidates"] = data["sources"][:1], []
+    write_json(path, data)
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.pending_stage == "03_read"
+    env = os.environ | {"RESEARCH_WORKSPACE": str(workspace),
+                        "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    process = subprocess.run([sys.executable, "-m", "research_pipeline.cli", "review", runtime.run.name,
+                              "--approve", "--accept-limited", "A deliberately narrow teaching example.",
+                              "--auto-approve"], env=env, capture_output=True, text=True, timeout=30)
+    assert process.returncode == 0, process.stdout + process.stderr
+    assert "A deliberately narrow teaching example." in (runtime.run / "report.md").read_text()
+
+
+def test_unknown_manifest_cannot_select_an_untrusted_runtime(new_run, workspace):
+    runtime = new_run()
+    path = runtime.run / "manifest.json"
+    data = read_json(path)
+    data["implementation_sha256"] = "untrusted.module.from.source"
+    write_json(path, data)
+    with pytest.raises(PipelineError, match="No trusted runtime"):
+        Runtime(workspace, runtime.run)
+
+
+def test_legacy_runtime_integrity_is_verified(monkeypatch):
+    from research_pipeline.compat import legacy_module
+    engine = legacy_module()
+    monkeypatch.setattr(engine, "implementation_hash", lambda: "damaged")
+    with pytest.raises(PipelineError, match="integrity"):
+        legacy_module()

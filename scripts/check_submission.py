@@ -52,7 +52,7 @@ def publish_example(run: Path, topic: str) -> None:
     if any((run / "inputs").glob("*")):
         raise RuntimeError("Local input files cannot be included in published examples.")
     allowed = {
-        "brief.json", "manifest.json", "report.md", "sources.md", "usage.json",
+        "brief.json", "manifest.json", "report.md", "sources.md", "usage.json", "traceability.json",
         "01_scope", "02_discover", "03_read", "04_evidence", "05_draft", "06_verify",
         "factory", "recordings", "reviews", "environment",
     }

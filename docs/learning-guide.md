@@ -46,7 +46,10 @@ uv run --no-editable research review RUN_ID --approve
 ```
 
 Expected: the workflow advances to `02_discover` without repeating scope generation.
-Inspect `sources.json`, then approve it. Inspect stage 03 text and approve it. At stage
+Inspect `sources.json`, then approve it. Inspect stage 03 text and `coverage.json` before
+approval. Insufficient source coverage requires an explicit decision; follow the
+[source guardrail exercise](source-guardrails.md#learning-exercise-and-validation).
+At stage
 04, read `evidence.json` alongside `evidence.md`. Edit the wording of one claim while
 preserving its source ID, segment ID, and excerpt. Approve to reach the draft.
 

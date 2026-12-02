@@ -14,6 +14,9 @@ uv run --no-editable research status RUN_ID
 uv run --no-editable research review RUN_ID
 uv run --no-editable research review RUN_ID --approve
 uv run --no-editable research review RUN_ID --approve --auto-approve
+uv run --no-editable research review RUN_ID --approve --find-more
+uv run --no-editable research review RUN_ID --approve --accept-limited "Reason for narrower coverage"
+uv run --no-editable research upgrade RUN_ID --input /path/to/source.md
 uv run --no-editable research review RUN_ID --retry
 uv run --no-editable research rerun RUN_ID --from 04
 uv run --no-editable research replay RUN_ID
@@ -22,12 +25,18 @@ uv run --no-editable research replay RUN_ID
 `review` without approval displays the current edit surfaces. `--auto-approve` explicitly
 skips manual pauses for subsequent stages; it does not bypass mechanical validation.
 Default behavior pauses after every stage. Prefer manual gates while learning.
+Automatic mode also stops at insufficient Read coverage. A bounded source-recovery
+round, an added document, or explicit limited-coverage approval is required; zero usable
+sources block Evidence. Use `--env-file .env` with live commands when keys are saved there.
+See the [source guardrail walkthrough](source-guardrails.md) for the budget policy.
 
 ## Artifacts
 
 Each run contains the snapshotted brief and inputs, six stage directories, SQLite
 checkpoints, frozen instruction bundles, request recordings, and review snapshots.
 Completed runs add `report.md`, `sources.md`, and `usage.json`.
+New runs also have `03_read/coverage.json`, a reviewed handoff containing the usable-source
+assessment and any explicit reason for accepting limited coverage.
 
 The report links to evidence records, which name the source and segment and link to
 normalized text. The source library links to the original URL or snapshotted local file.
@@ -84,10 +93,13 @@ copies its approved upstream outputs and re-executes from that generation's entr
 | Rate limit or temporary outage | Wait for account availability, then `review RUN_ID --retry`; attempts remain counted |
 | Model output remains malformed | Inspect saved responses; improve the stage contract and rerun that stage |
 | Source HTTP error or blocked download | Inspect the source note; choose an accessible source and rerun discovery |
+| Access denied (403) | New guarded Read tries reserves without repeated automatic retries. Add an accessible document or request bounded recovery. |
+| Sparse Read coverage | Use `--find-more`, `upgrade --input`, or `--accept-limited "reason"`; zero usable text cannot proceed. |
+| Version-pinned legacy run | Resume/replay with its bundled trusted runtime, or use `upgrade RUN_ID` to create a guarded copy with inherited Scope. |
 | No extractable PDF text | Supply a text-based PDF or manually prepared Markdown; OCR is outside this release |
 | Context exceeds its character limit | Reduce source selection or input scope; the application does not silently truncate the prompt |
 | Source text seems incomplete | Inspect omitted segment counts and full normalized text; adjust the plan or source inventory |
-| Excerpt does not match | Copy an exact excerpt from the named selected segment; check PDF extraction corrections |
+| Excerpt does not match | In the dashboard, compare the cited segment and edit the Evidence handoff. Remove unsupported items and record gaps. For an already failed review, use Reopen Evidence review; it makes no external calls. |
 | Unknown citation in the draft | Rerun stage 05 and fix the marker at its review gate |
 | Request limit exhausted | Raise the cumulative limit explicitly with `rerun`, or accept the documented gap |
 | Approved files changed | Rerun from the changed stage and review its new outputs |

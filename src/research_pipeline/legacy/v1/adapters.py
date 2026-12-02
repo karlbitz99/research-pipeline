@@ -1,0 +1,277 @@
+"""A scripted teaching client and explicitly selected live service clients."""
+
+import base64
+import json
+import os
+from pathlib import Path
+
+import httpx
+from huggingface_hub import InferenceClient
+from pydantic import BaseModel, ValidationError
+
+from .context import artifacts_from_messages
+from .models import Documents, EvidenceSet, ResearchPlan, RunManifest
+from .sources import fetch_public
+from .storage import PipelineError, canonical, digest, read_json, scrub, write_json
+
+
+class RetryableError(PipelineError):
+    pass
+
+
+class CacheMiss(PipelineError):
+    pass
+
+
+def strict_schema(value: dict) -> dict:
+    """Strict providers require every object property to be declared as required."""
+    value = {key: item for key, item in value.items() if key != "default"}
+    for key, item in list(value.items()):
+        if isinstance(item, dict):
+            value[key] = strict_schema(item)
+        elif isinstance(item, list):
+            value[key] = [strict_schema(entry) if isinstance(entry, dict) else entry for entry in item]
+    if value.get("type") == "object" and "properties" in value:
+        value["required"] = list(value["properties"])
+        value["additionalProperties"] = False
+    return value
+
+
+def source_id(location: str) -> str:
+    return "S" + digest(location)[:12]
+
+
+class FixtureClient:
+    def __init__(self, path: Path):
+        self.fixture = read_json(path)
+
+    def search(self, request: dict) -> dict:
+        return {"organic_results": [
+            {"title": source["title"], "link": source["url"],
+             "snippet": "Synthetic discovery metadata; not evidence."}
+            for source in self.fixture["sources"]
+        ]}
+
+    def fetch(self, request: dict) -> dict:
+        for source in self.fixture["sources"]:
+            if source["url"] == request["url"]:
+                return {
+                    "url": source["url"], "content_type": "text/markdown",
+                    "body": base64.b64encode("\n\n".join(source["paragraphs"]).encode()).decode(),
+                    "retrieved_at": "2026-11-23T00:00:00+00:00",
+                }
+        raise PipelineError("The scripted fixture has no response for this URL.")
+
+    def model(self, request: dict) -> dict:
+        artifacts = artifacts_from_messages(request["messages"])
+        stage = request["stage"]
+        if stage == "01_scope":
+            brief = artifacts["brief.json"]
+            if brief["question"] != self.fixture["question"]:
+                raise PipelineError("The scripted fixture supports only its original question.")
+            result = ResearchPlan(
+                question=brief["question"], subquestions=self.fixture["subquestions"],
+                queries=self.fixture["queries"],
+                selection_criteria=["Prefer primary sources in live research", "Expose limitations"],
+            ).model_dump()
+        elif stage == "04_evidence":
+            documents = Documents.model_validate(artifacts["03_read/documents.json"])
+            items = []
+            for fact in self.fixture["facts"]:
+                source = self.fixture["sources"][fact["source"]]
+                quote = source["paragraphs"][fact["paragraph"]]
+                for document in documents.documents:
+                    if document.source.location != source["url"]:
+                        continue
+                    for segment in document.segments:
+                        if quote in segment.text:
+                            items.append({
+                                "id": f"E{len(items) + 1}", "claim": fact["claim"],
+                                "source_id": document.source.id, "segment_id": segment.id,
+                                "excerpt": quote, "kind": fact["kind"],
+                                "explanation": "Scripted teaching interpretation; requires human review.",
+                            })
+            result = {"items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
+        elif stage == "05_draft":
+            evidence = EvidenceSet.model_validate(artifacts["04_evidence/evidence.json"])
+            plan = ResearchPlan.model_validate(artifacts["01_scope/plan.json"])
+            lines = [f"# {plan.question}", "", "## Summary", "",
+                     "This scripted example demonstrates the research pipeline's handoffs. "
+                     "Its synthetic sources do not answer the question through fresh research.",
+                     "", "## Findings", ""]
+            for item in evidence.items:
+                lines.append(f"- **{item.kind}**: {item.claim} [{item.id}]")
+            if not evidence.items:
+                lines.append("No supported findings were available.")
+            lines += ["", "## Disagreements", "",
+                      "Review records labeled conflict and compare their measurement or scope.",
+                      "", "## Limitations and open questions", ""]
+            lines += [f"- {gap}" for gap in evidence.gaps]
+            result = {"markdown": "\n".join(lines) + "\n"}
+        elif stage == "06_verify":
+            result = {
+                "summary": "Scripted review only; no model has evaluated semantic support.",
+                "issues": [{"severity": "warning", "description":
+                            "Synthetic fixture: semantic quality and live integrations are unverified.",
+                            "evidence_ids": []}],
+            }
+        else:
+            raise PipelineError("Unknown scripted model stage.")
+        return {"content": json.dumps(result), "usage": {}, "model": "scripted-fixture-v1"}
+
+
+class LiveClient:
+    def __init__(self, manifest: RunManifest):
+        self.settings = manifest.settings
+        if not os.environ.get("HF_TOKEN") or not os.environ.get("SERPAPI_API_KEY"):
+            raise PipelineError("Live mode requires HF_TOKEN and SERPAPI_API_KEY environment variables.")
+        self.inference = InferenceClient(
+            provider=self.settings.provider, api_key=os.environ["HF_TOKEN"], timeout=60
+        )
+
+    def search(self, request: dict) -> dict:
+        try:
+            with httpx.Client(timeout=30, trust_env=False) as client:
+                response = client.get("https://serpapi.com/search.json", params={
+                    **request["parameters"], "api_key": os.environ["SERPAPI_API_KEY"],
+                })
+            if response.status_code == 429 or response.status_code >= 500:
+                raise RetryableError(f"SerpApi returned HTTP {response.status_code}; retry later.")
+            if response.status_code != 200:
+                raise PipelineError(f"SerpApi returned HTTP {response.status_code}; check credentials/quota.")
+            result = response.json()
+            if "error" in result:
+                raise PipelineError("SerpApi reported an error; check your account and query.")
+            if not isinstance(result.get("organic_results", []), list):
+                raise PipelineError("SerpApi returned an unexpected result format.")
+            return scrub(result)
+        except (httpx.TransportError, ValueError) as exc:
+            raise RetryableError("SerpApi connection failed or returned invalid JSON.") from exc
+
+    def fetch(self, request: dict) -> dict:
+        return fetch_public(request["url"], request["max_bytes"])
+
+    def model(self, request: dict) -> dict:
+        try:
+            result = self.inference.chat_completion(
+                model=request["model"], messages=request["messages"],
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": request["schema_name"], "schema": request["schema"], "strict": True,
+                }},
+                max_tokens=request["max_tokens"], temperature=request["temperature"],
+            )
+            return {
+                "content": result.choices[0].message.content or "",
+                "usage": dict(result.usage) if result.usage else {},
+                "model": result.model,
+            }
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in {429, 500, 502, 503, 504} or isinstance(exc, (TimeoutError, httpx.TransportError)):
+                raise RetryableError("Hugging Face is temporarily unavailable or rate limited.") from exc
+            raise PipelineError(
+                "Hugging Face call failed. Check token permissions, credits, model/provider "
+                "availability, and JSON-schema support. No fallback model was selected."
+            ) from exc
+
+
+class Recorder:
+    """Content-addressed requests. Replay has no network or fixture fallback."""
+
+    def __init__(self, run: Path, manifest: RunManifest, persist, client=None):
+        self.run, self.manifest, self.persist, self.client = run, manifest, persist, client
+
+    def call(self, kind: str, request: dict) -> dict:
+        request = scrub(request)
+        key = digest(canonical({"kind": kind, "request": request}))
+        path = self.run / "recordings" / f"{key}.json"
+        if path.exists():
+            saved = read_json(path)
+            if saved["request"] != request or saved["kind"] != kind or (
+                digest(canonical(saved["response"])) != saved["response_sha256"]
+            ):
+                raise PipelineError("A recording failed its integrity check.")
+            if saved["response"]["ok"] or self.manifest.mode == "replay":
+                if self.manifest.mode == "replay":
+                    field = f"{kind}_requests"
+                    previous = self.manifest.replay_budget.get(field, 0)
+                    self.manifest.replay_budget[field] = max(previous, saved.get("request_count", 0))
+                self.manifest.usage.cache_hits += 1
+                self.persist()
+                return self.unpack(saved["response"])
+        if self.manifest.mode == "replay":
+            raise CacheMiss(f"Strict replay cache miss for {kind}: {key[:12]}. No external call made.")
+        usage, limits = self.manifest.usage, self.manifest.settings.limits
+        field = {"model": "model_requests", "search": "search_requests", "fetch": "fetch_requests"}[kind]
+        if kind != "fetch" and getattr(usage, field) >= getattr(limits, field):
+            raise PipelineError(f"The {kind} request limit is exhausted; the run is saved.")
+        setattr(usage, field, getattr(usage, field) + 1)
+        if self.manifest.mode == "live":
+            usage.external_requests += 1
+        self.persist()  # Count an attempt before crossing the network boundary.
+        try:
+            data = scrub(getattr(self.client, kind)(request))
+            response = {"ok": True, "data": data}
+        except PipelineError as exc:
+            from .storage import safe_error
+            response = {"ok": False, "error": safe_error(exc), "retryable": isinstance(exc, RetryableError)}
+        write_json(path, {"kind": kind, "request": request, "response": response,
+                          "request_count": getattr(usage, field),
+                          "response_sha256": digest(canonical(response))})
+        result = self.unpack(response)
+        if kind == "model":
+            usage.prompt_tokens += result.get("usage", {}).get("prompt_tokens", 0) or 0
+            usage.completion_tokens += result.get("usage", {}).get("completion_tokens", 0) or 0
+            if self.manifest.mode == "live":
+                self.manifest.live_integrations["hugging_face"] = "responded; schema validation pending"
+        elif kind == "search" and self.manifest.mode == "live":
+            self.manifest.live_integrations["serpapi"] = "verified by successful live search"
+        self.persist()
+        return result
+
+    @staticmethod
+    def unpack(response: dict) -> dict:
+        if response["ok"]:
+            return response["data"]
+        error = RetryableError if response.get("retryable") else PipelineError
+        raise error(response["error"])
+
+    def model(self, stage: str, messages: list[dict], schema: type[BaseModel]) -> BaseModel:
+        settings = self.manifest.settings
+        for attempt in range(2):
+            request = {
+                "stage": stage, "model": settings.model, "provider": settings.provider,
+                "messages": messages, "schema_name": schema.__name__,
+                "schema": strict_schema(schema.model_json_schema()), "temperature": settings.temperature,
+                "max_tokens": settings.limits.max_output_tokens, "attempt": attempt,
+            }
+            try:
+                result = self.call("model", request)
+                parsed = schema.model_validate_json(result["content"])
+                if self.manifest.mode == "live":
+                    self.manifest.live_integrations["hugging_face"] = "verified by live structured response"
+                    self.persist()
+                return parsed
+            except (ValidationError, RetryableError) as exc:
+                if attempt == 1:
+                    raise PipelineError("Model output remained invalid or unavailable after two attempts.") from exc
+                if isinstance(exc, ValidationError):
+                    detail = exc.errors(include_input=False, include_url=False)
+                    messages = [*messages, {"role": "user", "content":
+                        "The previous response failed schema validation. Return valid JSON matching "
+                        f"the requested schema. Validation errors: {json.dumps(detail, default=str)}"}]
+        raise AssertionError("unreachable")
+
+    def search(self, query: str) -> dict:
+        for attempt in range(2):
+            try:
+                return self.call("search", {"parameters": {
+                    "engine": "google", "q": query, "hl": "en", "gl": "us",
+                }, "attempt": attempt})
+            except RetryableError:
+                if attempt == 1:
+                    raise
+        raise AssertionError("unreachable")
+
+    def fetch(self, url: str) -> dict:
+        return self.call("fetch", {"url": url, "max_bytes": self.manifest.settings.limits.download_bytes})

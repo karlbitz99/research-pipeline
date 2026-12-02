@@ -16,6 +16,14 @@ Mechanically check citation IDs, source IDs, segment IDs, and exact excerpts. As
 to assess semantic support and overstatement against the evidence. The mechanical inputs
 are not loaded into the model prompt. Human review remains necessary.
 
+Assess whether the report has a clear main claim, supporting paragraphs, a conclusion
+that follows from them, and citations placed beside the supported claims. Flag new facts
+introduced in the conclusion, uncited factual paragraphs, invented bibliography details,
+and citations that do not support the associated wording. Missing evidence does not itself
+establish a contradiction. Python performs exact source/segment/excerpt checks separately;
+the absence of raw mechanical inputs from the model prompt is not a missing pipeline check.
+Do not claim to have performed mechanical validation that is outside the model's context.
+
 ## Outputs
 
 `06_verify/audit.json` is authoritative; its semantic commentary can be annotated.
@@ -26,3 +34,10 @@ Approval exports report.md, sources.md, the evidence view, and usage.json.
 
 Fix mechanical failures by rerunning the relevant earlier stage. Inspect semantic warnings
 before approving. Approval is a human judgment, not a guarantee of factual accuracy.
+
+For structured-v1 reports, Python also verifies required section order and citations on
+main-claim, supporting, disagreement, and conclusion paragraphs. References and Evidence
+trail are generated from approved metadata, not model-authored bibliography. Export also
+writes traceability.json with narrative-paragraph, evidence, and source mappings. A fully
+structured report with exact quotations can still have unsupported interpretations: flag
+those in semantic review and retain them as visible warnings for the human reviewer.

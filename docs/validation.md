@@ -6,7 +6,7 @@ the submission preparation checks and retained document-ingestion evidence.
 
 | Check | Result |
 | --- | --- |
-| Automated tests | 53 passed, including 8 private key-setup tests |
+| Automated tests | 132 passed, including acquisition, dashboard, compatibility, and private setup checks |
 | Ruff | Passed |
 | Separate-process resume with edited handoff | Passed |
 | Clean copied checkout, locked installation, both published replays | Passed; locked packages downloaded where the cache was missing |
@@ -16,7 +16,10 @@ the submission preparation checks and retained document-ingestion evidence.
 | Local documentation links | Checked; no missing targets |
 | Hugging Face live access | Token authentication/permissions and a schema-valid live Scope response passed after credits were added |
 | SerpApi live access | Account authentication and one independent search passed; 10 organic results returned |
-| End-to-end live report | Not yet generated; workflow paused for Scope review |
+| End-to-end live report | Not yet generated; original smoke run at Scope review, pilot run at Evidence review |
+| Source acquisition guardrails | Passed mocked failures, bounded replacement/retry, sparse/zero-source review, duplicate/origin checks, saved replay, legacy resume/copy, and upload validation |
+| Guardrail browser flow | Passed sparse Read stop, required reason, explicit limited continuation, Read rerun history, local Markdown upload into a derived copy, and 390px layout |
+| Local dashboard | Browser-tested guided edit/resume across a server restart, six approvals, report-to-evidence-to-source links, replay, automatic urban-tree demo, architecture guide, and 390px layout |
 
 The tests cover review edits, reruns, invalidation, bounded follow-up, replay integrity,
 missing cache entries, exhausted budgets, malformed JSON, mocked service contracts,
@@ -40,6 +43,22 @@ rehearsal and assessment of real research quality are not established by these c
 The earlier 23 November local run also parsed the user-supplied PDF. That uploaded PDF
 is not included in the published examples, which contain only authored fixture material.
 
+Dashboard browser checks created new local demo runs and a saved replay with zero external
+requests. Opening the existing live run did not advance it: its Scope plan and manifest
+hashes remained unchanged. The dashboard reuses the tested CLI/runtime live adapters, but
+a full live end-to-end dashboard run has not been performed. See [dashboard instructions](dashboard.md)
+and the [dashboard validation record](dashboard-validation.json).
+
+The subsequent pilot live run reached Evidence. Two original 2,000-token responses
+were cut off mid-JSON despite only 3/8 model calls being used. After the dashboard fix, a
+4,000-token stage rerun produced valid JSON on its second attempt (5/8 total calls). Exact
+excerpt checks then found two quote/location mismatches, and assistant review removed two
+incomplete or unsupported items. Four corrected records pass mechanical validation; human
+Evidence approval and a complete live report remain pending. Search/fetch counts stayed
+2/3 during recovery. See the [investigation](evidence-debug.md) and
+[current check record](evidence-debug-validation.json). These results do not establish
+model-only semantic quality or independent human evaluation.
+
 Private `runs/` directories remain ignored by Git. The shareable `examples/` directories
 contain only synthetic data, saved responses, frozen instructions, and review snapshots.
 To rerun checks or generate fresh local demos:
@@ -55,3 +74,59 @@ uv run --no-editable python scripts/check_submission.py
 
 The first installation needs access to PyPI unless the required distributions are already
 cached. Offline **pipeline execution** does not mean dependencies install without downloads.
+
+The source-guardrail change was validated on 1 December with 110 passing tests, Ruff,
+JavaScript syntax checking, and offline dashboard interaction. A guarded pilot copy
+was prepared at Discover from approved Scope and three saved searches: three selected
+sources, seven reserves, and zero new external requests. The original run was unchanged.
+The new guardrails have not been validated through a fresh live download-to-report run.
+See [guardrail behavior and exercises](source-guardrails.md) and the
+[machine-readable check record](source-guardrails-validation.json). Historical validation
+records describe their original runtime versions and have not been rewritten.
+
+A subsequent guarded pilot run reached three readable sources and exposed two
+invalid Evidence quotations. The dashboard now preflights citation checks, reports exact
+per-item problems, and reopens saved failed Evidence reviews without regeneration. The
+run was corrected to five mechanically valid records and left for user review, with usage
+unchanged. All 115 tests pass. See the [quotation investigation](evidence-review.md) and
+[check record](evidence-review-validation.json). This is distinct from the earlier output
+truncation and source-acquisition failures; a complete live report remains pending.
+
+The next user-driven follow-up produced four rewritten quotations and replaced the active
+Evidence without receiving the prior approval as prompt context. Dashboard comparison and
+explicit restoration now recover reviewed records against the current source text. Six
+assistant-reviewed records pass citation validation, including one from the newly read
+Brookings PDF. Usage, source text, provider recordings, and earlier approvals were unchanged
+during recovery. All 119 tests pass, including an actual offline follow-up, restoration,
+and exact replay. See [the follow-up diagnosis](followup-evidence.md) and
+[check record](followup-evidence-validation.json). The core still generates a complete
+candidate set on follow-up; this change exposes drift and provides explicit recovery.
+
+The user subsequently completed all six gates of the guarded pilot live run and a
+report was generated. The saved run records four model requests, two searches, and three
+download attempts. Its warnings and limitations remain available; workflow completion does
+not establish independent semantic or historical validity. Report viewing now defaults to
+rendered Markdown and automatically opens on completion. Browser checks cover the live
+report, source toggling, citation navigation, and an offline completion transition. A
+whitespace-only reading copy repairs the collapsed line breaks in this particular model
+draft without modifying the report, manifest, or replay records. All 123 tests pass; see
+[the rendering validation record](report-rendering-validation.json).
+
+Report argument and source-traceability changes were checked with 132 passing tests. The
+current editorial revision has all four required structural sections, six cited evidence
+records, and four sources. Citation inspection was browser-tested through a saved webpage
+segment and a PDF page, including original/revised/source views and desktop/narrow layouts.
+The revision is separate from the original pipeline report and has not received a new model
+review. Its provenance hashes are checked before display. See [report quality](report-quality.md)
+and [the traceability check record](report-traceability-validation.json).
+
+Schema-3 automatic reports pass all **146 tests** and lint. The submission check built both
+fixture topics with no manual edits and reproduced their reports byte for byte, with zero
+external requests. It also generated replay-identical paragraph/evidence/source mappings
+in `traceability.json`. Bounded invalid-reference retries, citation and structural damage,
+reviewed prose preservation, generated bibliography repair, follow-up ledger retention,
+and schema-2 runtime compatibility are covered. The completed pilot live run was
+replayed separately with its original runtime: its report was identical and original hashes
+and usage stayed unchanged. Browser checks verified a new rendered report, section navigation,
+exact-excerpt inspection, and saved-source navigation. The new live schemas remain unverified
+by a paid smoke run. See [the machine-readable record](automatic-reports-validation.json).

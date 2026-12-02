@@ -1,0 +1,51 @@
+{
+  "validated_at": "2026-12-01T17:09:19.721713+00:00",
+  "tests": {
+    "total_passed": 76,
+    "dashboard_cases": 23,
+    "external_requests": 0
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "documentation_links": "passed"
+  },
+  "browser_checks": [
+    "guided Scope edit/save",
+    "server restart and saved review",
+    "six stage approvals",
+    "report to evidence to source passage",
+    "saved-response replay",
+    "automatic urban-tree demo",
+    "architecture guide",
+    "390px layout without horizontal overflow",
+    "rerun with archived outputs",
+    "Continue enabled after saving",
+    "existing live run read-only inspection",
+    "no browser console errors"
+  ],
+  "browser_runs": {
+    "guided_demo": "2026-12-01-b24b7d0ec1",
+    "replay": "2026-12-01-replay-3773e248",
+    "automatic_demo": "2026-12-01-4f4147a8e3"
+  },
+  "note": "The guided demo completed generation 1, then was rerun to demonstrate history; generation 2 pauses at Discover with cumulative search-cap omissions. Its original report is archived. The separate replay and urban-tree demo remain complete.",
+  "existing_live_run": {
+    "run_id": "2026-12-01-1839edc727",
+    "unchanged": true,
+    "hashes": {
+      "01_scope/plan.json": "059cbc837ef0044d5318d4fd9531f22fb41c0d53fa1b3fe4fd5e130c0f1e8c53",
+      "manifest.json": "467ed5b380c79b597c21e93dedaf84e417a6642c9548cb9f81e01a95398979d8"
+    },
+    "status": "awaiting_review",
+    "stage": "01_scope"
+  },
+  "full_live_dashboard_run": "unverified; no paid live requests made for dashboard validation",
+  "implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+  "dashboard_file_hashes": {
+    "dashboard/server.py": "6a2ef07d65845bcf75c08f5abac7d208fd1d37570947efea29f0ab600a13e99f",
+    "dashboard/static/app.js": "94031c5a593a31f9cae12d3060adf0420ea8241ec3e4190c08edd44229e6c7c0",
+    "dashboard/static/index.html": "35afb725a6f4353cdf3f2e8b718f3318f76aea5cc042dd24475e047b5e7f4852",
+    "dashboard/static/styles.css": "d03f17adee01f68971f3ba8467a85a6493c06e5eab110a5affcf37af3f53d5da"
+  }
+}

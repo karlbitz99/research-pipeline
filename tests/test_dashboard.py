@@ -1,0 +1,800 @@
+"""Dashboard acceptance tests exercise the real graph without external services."""
+
+import base64
+import http.client
+import importlib.util
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from research_pipeline.adapters import LiveClient
+from research_pipeline.storage import PipelineError, write_json
+
+spec = importlib.util.spec_from_file_location(
+    "dashboard_server", Path(__file__).resolve().parents[1] / "dashboard/server.py"
+)
+server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(server)
+
+
+@pytest.fixture
+def dashboard(workspace, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Dashboard tests must never construct a live API client")
+
+    monkeypatch.setattr("research_pipeline.engine.LiveClient", forbidden)
+    app = server.Dashboard(workspace)
+    yield app
+    app.close()
+
+
+def wait_job(app, job):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        result = app.get_job(job["id"])
+        if result["status"] not in {"queued", "running"}:
+            return result
+        time.sleep(0.01)
+    pytest.fail("Local graph did not reach a checkpoint within 15 seconds")
+
+
+def start(app, *, guided=True, fixture="architecture", **kwargs):
+    result = app.start(server.NewRun(
+        mode="demo", fixture=fixture, guided=guided,
+        request_id=f"request-{time.monotonic_ns()}", **kwargs,
+    ))
+    assert wait_job(app, result["job"])["status"] == "finished"
+    return result["run_id"]
+
+
+def action(app, run_id, name, stage=None):
+    result = app.act(run_id, server.Action(action=name, stage=stage,
+                                         expected_review=app.detail(run_id)["review_token"]))
+    return wait_job(app, result["job"])
+
+
+@pytest.mark.parametrize("topic", ["architecture", "urban-trees"])
+def test_dashboard_automatic_demo_runs_real_graph(dashboard, topic):
+    run_id = start(dashboard, guided=False, fixture=topic)
+    data = dashboard.detail(run_id)
+    assert data["manifest"]["status"] == "complete"
+    assert all(stage["status"] == "complete" for stage in data["stages"])
+    assert data["manifest"]["usage"]["external_requests"] == 0
+    assert data["manifest"]["report_format"] == "structured-v1"
+    assert data["report_available"]
+    assert "SCRIPTED OFFLINE FIXTURE" in dashboard.artifact(run_id, "report.md")["content"]
+    report = dashboard.artifact(run_id, "report.md")
+    assert all(report["traceability"]["structure"].values())
+    assert report["traceability"]["issues"] == []
+    assert "revision" not in report and "presentation" not in report
+    assert dashboard.artifact(run_id, "traceability.json")["content"]
+
+
+@pytest.mark.parametrize("presentation", ["matching", "stale", "changed_words", "malformed"])
+def test_report_reading_copy_preserves_original_and_requires_matching_content(dashboard, presentation):
+    run_id = start(dashboard, guided=False)
+    run = dashboard.locate(run_id)
+    original = dashboard.artifact(run_id, "report.md")
+    report_before = (run / "report.md").read_bytes()
+    manifest_before = (run / "manifest.json").read_bytes()
+    path = run / "factory/report-presentation.json"
+    if presentation == "malformed":
+        path.write_text('{')
+    else:
+        write_json(path, {
+            "source_sha256": "0" * 64 if presentation == "stale" else original["sha256"],
+            "markdown": original["content"].replace("\n\n", "\n\n\n") + ("Added unsupported claim" if presentation == "changed_words" else ""),
+        })
+    result = dashboard.artifact(run_id, "report.md")
+    assert result["content"] == original["content"]
+    assert ("presentation" in result) == (presentation == "matching")
+    if presentation == "matching":
+        assert result["presentation"]["content"] != original["content"]
+    assert (run / "report.md").read_bytes() == report_before
+    assert (run / "manifest.json").read_bytes() == manifest_before
+
+
+def test_report_traceability_maps_every_citation_to_reviewed_source_text(dashboard):
+    run_id = start(dashboard, guided=False)
+    trace = dashboard.artifact(run_id, "report.md")["traceability"]
+    assert len(trace["items"]) == 6 and len(trace["sources"]) == 2
+    assert trace["issues"] == []
+    for item in trace["items"]:
+        assert item["valid"]
+        assert item["excerpt"] in item["segment_text"]
+        assert item["source"]["id"] == item["source_id"]
+        assert item["segment_id"] in item["location"]
+        assert item["source_path"] == f"03_read/texts/{item['source_id']}.md"
+    assert {id_ for source in trace["sources"] for id_ in source["evidence_ids"]} == {item["id"] for item in trace["items"]}
+
+
+@pytest.mark.parametrize("damage", ["bad_excerpt", "changed_source", "unknown_evidence"])
+def test_report_traceability_exposes_broken_provenance(dashboard, damage):
+    run_id = start(dashboard, guided=False)
+    run = dashboard.locate(run_id)
+    evidence = json.loads((run / "04_evidence/evidence.json").read_text())
+    if damage == "bad_excerpt":
+        evidence["items"][0]["excerpt"] = "Invented excerpt not present in the source"
+        write_json(run / "04_evidence/evidence.json", evidence)
+    elif damage == "changed_source":
+        path = run / f"03_read/texts/{evidence['items'][0]['source_id']}.md"
+        path.write_text(path.read_text() + "\nAn unreviewed source edit.")
+    else:
+        with (run / "report.md").open("a") as stream:
+            stream.write("\nUnknown claim [E99]\n")
+    trace = dashboard.artifact(run_id, "report.md")["traceability"]
+    assert trace["issues"]
+    assert any(not item["valid"] for item in trace["items"])
+
+
+@pytest.mark.parametrize("state", ["matching", "stale_input", "unknown_citation", "missing_conclusion", "changed_source"])
+def test_editorial_revision_requires_bound_sources_structure_and_valid_citations(dashboard, state):
+    run_id = start(dashboard, guided=False)
+    run = dashboard.locate(run_id)
+    original = (run / "report.md").read_bytes()
+    content = "# Reviewed fixture\n\n## Main claim\n\nA qualified synthesis. [E1]\n\n## Supporting analysis\n\nAn attributed teaching finding. [E1]\n\n## Conclusion\n\nA limited answer. [E1]\n\n## References\n\nSee source and evidence records.\n"
+    if state == "unknown_citation":
+        content += "\nUnsupported citation [E99]\n"
+    if state == "missing_conclusion":
+        content = content.replace("## Conclusion", "## Other notes")
+    (run / "report.reviewed.md").write_text(content)
+    from research_pipeline.storage import digest
+    docs = json.loads((run / "03_read/documents.json").read_text())
+    inputs = [*server.REVISION_INPUTS, *(f"03_read/texts/{doc['source']['id']}.md" for doc in docs["documents"])]
+    hashes = {path: digest((run / path).read_bytes()) for path in inputs}
+    if state == "stale_input":
+        hashes["04_evidence/evidence.json"] = "0" * 64
+    write_json(run / "factory/report-revision.json", {
+        "input_hashes": hashes, "revision_sha256": digest(content),
+    })
+    if state == "changed_source":
+        path = run / f"03_read/texts/{docs['documents'][0]['source']['id']}.md"
+        path.write_text(path.read_text() + "\nAn unreviewed change.")
+    artifact = dashboard.artifact(run_id, "report.md")
+    assert ("revision" in artifact) == (state == "matching")
+    assert (run / "report.md").read_bytes() == original
+    if state == "matching":
+        assert all(artifact["revision"]["traceability"]["structure"].values())
+        assert artifact["revision"]["traceability"]["issues"] == []
+
+
+def test_guided_edit_is_validated_and_consumed_after_resume(dashboard):
+    run_id = start(dashboard)
+    data = dashboard.detail(run_id)
+    assert data["manifest"]["pending_stage"] == "01_scope"
+    assert data["manifest"]["usage"]["search_requests"] == 0
+    original = dashboard.artifact(run_id, "01_scope/plan.json")
+    plan = json.loads(original["content"])
+    plan["question"] = "My reviewed research question"
+    dashboard.edit(run_id, server.EditArtifact(
+        path=original["path"], content=json.dumps(plan), expected_sha256=original["sha256"],
+    ))
+    assert dashboard.detail(run_id)["stages"][0]["edited"]
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    assert "My reviewed research question" in dashboard.artifact(run_id, "report.md")["content"]
+    assert dashboard.manifest(run_id).usage.model_requests == 4
+
+
+def test_invalid_or_stale_edit_does_not_replace_handoff(dashboard):
+    run_id = start(dashboard)
+    original = dashboard.artifact(run_id, "01_scope/plan.json")
+    with pytest.raises(PipelineError):
+        dashboard.edit(run_id, server.EditArtifact(
+            path=original["path"], content="{}", expected_sha256=original["sha256"],
+        ))
+    assert dashboard.artifact(run_id, original["path"])["content"] == original["content"]
+    with pytest.raises(server.RequestError, match="changed"):
+        dashboard.edit(run_id, server.EditArtifact(
+            path=original["path"], content=original["content"], expected_sha256="0" * 64,
+        ))
+    action(dashboard, run_id, "approve")
+    with pytest.raises(server.RequestError, match="current review"):
+        dashboard.edit(run_id, server.EditArtifact(
+            path=original["path"], content=original["content"], expected_sha256=original["sha256"],
+        ))
+
+
+def test_evidence_excerpt_edit_is_rejected_and_restored(dashboard):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    original = dashboard.artifact(run_id, "04_evidence/evidence.json")
+    evidence = json.loads(original["content"])
+    evidence["items"][0]["excerpt"] = "An invented quotation with no supporting passage"
+    with pytest.raises(PipelineError):
+        dashboard.edit(run_id, server.EditArtifact(
+            path=original["path"], content=json.dumps(evidence), expected_sha256=original["sha256"],
+        ))
+    assert dashboard.artifact(run_id, original["path"])["content"] == original["content"]
+
+
+@pytest.mark.parametrize("field,value,expected", [
+    ("excerpt", "A quote invented by a model", "excerpt does not match"),
+    ("segment_id", "p999-b999", "missing segment"),
+    ("source_id", "S000000000000", "missing source"),
+])
+def test_evidence_diagnostics_show_saved_source_and_block_approval(dashboard, field, value, expected):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    run = dashboard.locate(run_id)
+    evidence = json.loads((run / "04_evidence/evidence.json").read_text())
+    evidence["items"][0][field] = value
+    write_json(run / "04_evidence/evidence.json", evidence)
+    before = dashboard.manifest(run_id).usage.model_dump()
+    jobs = len(dashboard.jobs)
+    data = dashboard.detail(run_id)
+    check = data["evidence_validation"]
+    assert check["valid"] == check["total"] - 1
+    assert expected in check["items"][0]["issues"][0]
+    assert bool(check["items"][0]["segment_text"]) == (field == "excerpt")
+    with pytest.raises(PipelineError, match=expected):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"]))
+    assert len(dashboard.jobs) == jobs  # Preflight fails before scheduling any execution.
+    assert dashboard.manifest(run_id).status == "awaiting_review"
+    assert dashboard.manifest(run_id).usage.model_dump() == before
+    assert "04_evidence/evidence.json" in dashboard.detail(run_id)["editable"]
+
+
+def test_failed_evidence_review_reopens_without_generation_and_replays_edits(dashboard):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    run = dashboard.locate(run_id)
+    original = (run / "04_evidence/evidence.json").read_text()
+    evidence = json.loads(original)
+    evidence["items"][0]["excerpt"] = "An invented quote"
+    write_json(run / "04_evidence/evidence.json", evidence)
+    # Reproduce an older dashboard/CLI approval failure in the actual review node.
+    runtime = server.Runtime(dashboard.root, run)
+    with pytest.raises(PipelineError, match="excerpt does not match"):
+        runtime.execute(resume=True)
+    before = dashboard.manifest(run_id).usage.model_dump()
+    data = dashboard.detail(run_id)
+    assert data["can_reopen_evidence"]
+    with pytest.raises(server.RequestError, match="gate changed"):
+        dashboard.act(run_id, server.Action(action="reopen_evidence", expected_review="0" * 64))
+    assert action(dashboard, run_id, "reopen_evidence")["status"] == "finished"
+    assert dashboard.manifest(run_id).status == "awaiting_review"
+    assert dashboard.manifest(run_id).usage.model_dump() == before
+    assert len(list((run / "factory/review-recovery").glob("*/incident.json"))) == 1
+    assert json.loads(next((run / "factory/review-recovery").glob("*/evidence.json")).read_text()) == evidence
+    artifact = dashboard.artifact(run_id, "04_evidence/evidence.json")
+    corrected = json.loads(original)
+    corrected["items"][0]["claim"] = "A reviewed, narrower teaching claim"
+    dashboard.edit(run_id, server.EditArtifact(path=artifact["path"],
+                   content=json.dumps(corrected), expected_sha256=artifact["sha256"]))
+    assert dashboard.detail(run_id)["evidence_validation"]["issues"] == []
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    assert dashboard.manifest(run_id).pending_stage == "05_draft"
+    assert dashboard.manifest(run_id).usage.model_requests == before["model_requests"] + 1
+    assert dashboard.manifest(run_id).reviews[-1].before_hashes != dashboard.manifest(run_id).reviews[-1].after_hashes
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    result = action(dashboard, run_id, "replay")
+    assert result["status"] == "finished", result
+    assert dashboard.artifact(result["target_run_id"], "report.md")["content"] == dashboard.artifact(run_id, "report.md")["content"]
+    assert dashboard.manifest(result["target_run_id"]).usage.external_requests == 0
+
+
+def test_failed_evidence_generation_cannot_reopen_as_a_review(dashboard, monkeypatch):
+    run_id = start(dashboard)
+    for _ in range(2):
+        action(dashboard, run_id, "approve")
+    def unavailable(*args):
+        raise PipelineError("Provider unavailable before Evidence was generated")
+    monkeypatch.setattr(server.Runtime, "evidence", unavailable)
+    assert action(dashboard, run_id, "approve")["status"] == "failed"
+    assert not dashboard.detail(run_id)["can_reopen_evidence"]
+    assert action(dashboard, run_id, "reopen_evidence")["status"] == "failed"
+    assert dashboard.manifest(run_id).status == "failed"
+
+
+def followup_with_reviewed_evidence(app):
+    """Reach a real second Evidence pass after an explicit first-pass edit."""
+    run_id = start(app)
+    for _ in range(3):
+        action(app, run_id, "approve")
+    artifact = app.artifact(run_id, "04_evidence/evidence.json")
+    approved = json.loads(artifact["content"])
+    approved["items"][0]["claim"] = "A narrower teaching claim retained by explicit review"
+    approved["followup_queries"] = ["one targeted fixture follow-up"]
+    app.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(approved),
+                                        expected_sha256=artifact["sha256"]))
+    assert action(app, run_id, "approve")["status"] == "finished"
+    assert action(app, run_id, "approve")["status"] == "finished"
+    data = app.detail(run_id)
+    result = app.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
+        coverage_decision="continue_limited", coverage_reason="Fixture has no additional sources.",
+        expected_coverage=data["summary"]["coverage"]["assessment_signature"]))
+    assert wait_job(app, result["job"])["status"] == "finished"
+    assert app.manifest(run_id).semantic_round == 1
+    assert app.manifest(run_id).pending_stage == "04_evidence"
+    return run_id, approved
+
+
+def test_restore_approved_records_after_followup_preserves_history_and_replay(dashboard):
+    run_id, approved = followup_with_reviewed_evidence(dashboard)
+    run = dashboard.locate(run_id)
+    candidate_path = run / "04_evidence/evidence.json"
+    candidate = json.loads(candidate_path.read_text())
+    candidate["items"][0]["excerpt"] += " [invalid follow-up quotation]"
+    write_json(candidate_path, candidate)
+    data = dashboard.detail(run_id)
+    prior = data["reviewed_evidence"]
+    assert prior["can_restore"] and prior["count"] == len(approved["items"])
+    assert prior["retained"] == len(approved["items"]) - 1
+    before = dashboard.manifest(run_id).usage.model_dump()
+    result = dashboard.act(run_id, server.Action(action="restore_evidence",
+        expected_review=data["review_token"], expected_evidence=prior["current_sha256"]))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    restored = json.loads(candidate_path.read_text())
+    assert restored["items"] == approved["items"]
+    assert dashboard.manifest(run_id).status == "awaiting_review"
+    assert dashboard.manifest(run_id).usage.model_dump() == before
+    assert dashboard.detail(run_id)["evidence_validation"]["issues"] == []
+    archive = next((run / "factory/evidence-restores").glob("*/candidate-before.json"))
+    assert json.loads(archive.read_text()) == candidate
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    replayed = action(dashboard, run_id, "replay")
+    assert replayed["status"] == "finished", replayed
+    assert dashboard.artifact(replayed["target_run_id"], "report.md")["content"] == dashboard.artifact(run_id, "report.md")["content"]
+    assert dashboard.manifest(replayed["target_run_id"]).usage.external_requests == 0
+
+
+def test_restore_rejects_changed_candidates_without_mutation(dashboard):
+    run_id, _ = followup_with_reviewed_evidence(dashboard)
+    data = dashboard.detail(run_id)
+    path = dashboard.locate(run_id) / "04_evidence/evidence.json"
+    candidate = json.loads(path.read_text())
+    candidate["gaps"].append("Another editor changed this handoff")
+    write_json(path, candidate)
+    before = path.read_bytes()
+    result = dashboard.act(run_id, server.Action(action="restore_evidence",
+        expected_review=data["review_token"], expected_evidence=data["reviewed_evidence"]["current_sha256"]))
+    job = wait_job(dashboard, result["job"])
+    assert job["status"] == "failed" and "Candidate Evidence changed" in job["error"]
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("damage", ["approved_snapshot", "selected_segment"])
+def test_restore_requires_intact_snapshot_and_matching_current_sources(dashboard, damage):
+    run_id, _ = followup_with_reviewed_evidence(dashboard)
+    run = dashboard.locate(run_id)
+    prior = dashboard.detail(run_id)["reviewed_evidence"]
+    if damage == "approved_snapshot":
+        (run / prior["path"]).write_text('{}')
+    else:
+        docs = json.loads((run / "03_read/documents.json").read_text())
+        for doc in docs["documents"]:
+            for segment in doc["segments"]:
+                segment["text"] = "Selected text changed after its approval."
+        write_json(run / "03_read/documents.json", docs)
+    before = (run / "04_evidence/evidence.json").read_bytes()
+    data = dashboard.detail(run_id)
+    assert not data["reviewed_evidence"]["can_restore"]
+    assert data["reviewed_evidence"]["issues"]
+    result = dashboard.act(run_id, server.Action(action="restore_evidence",
+        expected_review=data["review_token"], expected_evidence=prior["current_sha256"]))
+    assert wait_job(dashboard, result["job"])["status"] == "failed"
+    assert (run / "04_evidence/evidence.json").read_bytes() == before
+
+
+def test_replay_and_rerun_keep_history(dashboard):
+    run_id = start(dashboard, guided=False)
+    original = dashboard.artifact(run_id, "report.md")["content"]
+    replay = action(dashboard, run_id, "replay")
+    assert replay["status"] == "finished", replay
+    assert replay["target_run_id"] != run_id
+    assert dashboard.artifact(replay["target_run_id"], "report.md")["content"] == original
+    assert dashboard.manifest(replay["target_run_id"]).usage.external_requests == 0
+    write_json(dashboard.locate(run_id) / "dashboard.json", {"guided": True})
+    assert action(dashboard, run_id, "rerun", "05_draft")["status"] == "finished"
+    assert dashboard.manifest(run_id).generation == 2
+    assert not dashboard.detail(run_id)["report_available"]
+    assert (dashboard.locate(run_id) / "history/exports-before-2/report.md").exists()
+
+
+def test_duplicate_request_is_idempotent(dashboard):
+    payload = server.NewRun(mode="demo", request_id="stable-request-id")
+    first = dashboard.start(payload)
+    second = dashboard.start(payload)
+    assert first["run_id"] == second["run_id"]
+    wait_job(dashboard, first["job"])
+    assert len(dashboard.state()["runs"]) == 1
+    with pytest.raises(server.RequestError, match="different content"):
+        dashboard.start(payload.model_copy(update={"guided": False}))
+
+
+def test_stale_browser_cannot_approve_a_different_gate(dashboard):
+    run_id = start(dashboard)
+    previous = dashboard.detail(run_id)["review_token"]
+    action(dashboard, run_id, "approve")
+    with pytest.raises(server.RequestError, match="review gate changed"):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=previous))
+    assert dashboard.manifest(run_id).pending_stage == "02_discover"
+
+
+def test_missing_keys_prevents_live_run_creation(dashboard, monkeypatch):
+    monkeypatch.setattr("research_pipeline.engine.LiveClient", LiveClient)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    with pytest.raises(PipelineError, match="HF_TOKEN"):
+        dashboard.start(server.NewRun(question="Any arbitrary research question?", request_id="no-credentials"))
+    assert dashboard.state()["runs"] == []
+
+
+def test_live_question_and_limits_are_forwarded_without_fixture(dashboard, monkeypatch):
+    captured = {}
+    original_make_run = server.make_run
+
+    def make_run(root, brief, mode, settings, fixture):
+        captured.update(question=brief.question, mode=mode, settings=settings, fixture=fixture)
+        # Build only a local fixture run so this test does not require any live client.
+        return original_make_run(root, brief, "demo", settings, fixture="architecture")
+
+    monkeypatch.setattr(server, "make_run", make_run)
+    monkeypatch.setattr(dashboard, "execute", lambda run, pause: run.name)
+    result = dashboard.start(server.NewRun(question="What shapes coral reef recovery?",
+                                         max_model_calls=7, max_sources=4,
+                                         request_id="arbitrary-live-question"))
+    wait_job(dashboard, result["job"])
+    assert captured["question"] == "What shapes coral reef recovery?"
+    assert captured["mode"] == "live" and captured["fixture"] is None
+    assert captured["settings"].limits.model_requests == 7
+    assert captured["settings"].limits.sources == 4
+    assert captured["settings"].limits.search_requests == 5
+    assert captured["settings"].limits.max_output_tokens == 4000
+
+
+def test_truncated_model_response_diagnostic_is_separate_from_call_budget(dashboard, monkeypatch):
+    from research_pipeline.adapters import FixtureClient
+
+    original_model = FixtureClient.model
+
+    def truncated(client, request):
+        if request["stage"] == "04_evidence":
+            return {"content": '{"items":[{"id":"E1",', "usage": {
+                "completion_tokens": request["max_tokens"],
+                "completion_tokens_details": {"reasoning_tokens": 800},
+            }}
+        return original_model(client, request)
+
+    monkeypatch.setattr(FixtureClient, "model", truncated)
+    result = dashboard.start(server.NewRun(mode="demo", guided=False, max_output_tokens=2000,
+                                          request_id="truncated-evidence-test"))
+    assert wait_job(dashboard, result["job"])["status"] == "failed"
+    data = dashboard.detail(result["run_id"])
+    assert data["manifest"]["usage"]["model_requests"] == 3
+    assert data["diagnostic"]["kind"] == "output_token_limit"
+    assert len(data["diagnostic"]["attempts"]) == 2
+    assert "3 of 8 model requests" in data["diagnostic"]["message"]
+    assert "2,000-token" in data["diagnostic"]["message"]
+    # Fix only the mocked boundary, then use the actual rerun implementation.
+    monkeypatch.setattr(FixtureClient, "model", original_model)
+    rerun = dashboard.act(result["run_id"], server.Action(
+        action="rerun", stage="04_evidence", max_output_tokens=4000,
+    ))
+    assert wait_job(dashboard, rerun["job"])["status"] == "finished"
+    data = dashboard.detail(result["run_id"])
+    assert data["manifest"]["status"] == "complete"
+    assert data["diagnostic"] is None
+    assert data["manifest"]["usage"]["search_requests"] == 2
+    assert data["manifest"]["usage"]["fetch_requests"] == 2
+    assert data["manifest"]["usage"]["external_requests"] == 0
+    assert dashboard.artifact(result["run_id"], "report.md")["content"]
+    assert action(dashboard, result["run_id"], "replay")["status"] == "finished"
+
+
+def test_rerun_limit_changes_preserve_previous_settings_and_replay(dashboard):
+    run_id = start(dashboard, guided=False)
+    original_report = dashboard.artifact(run_id, "report.md")["content"]
+    result = dashboard.act(run_id, server.Action(action="rerun", stage="04_evidence",
+                                               max_output_tokens=8000, max_model_calls=10,
+                                               max_search_calls=7))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    manifest = dashboard.manifest(run_id)
+    assert manifest.settings.limits.max_output_tokens == 8000
+    assert manifest.settings.limits.model_requests == 10
+    assert manifest.settings.limits.search_requests == 7
+    previous = json.loads((dashboard.locate(run_id) /
+                           "history/dashboard-before-2/manifest.json").read_text())
+    assert previous["settings"]["limits"]["max_output_tokens"] == 4000
+    assert previous["settings"]["limits"]["model_requests"] == 8
+    assert dashboard.artifact(run_id, "report.md")["content"] == original_report
+    assert action(dashboard, run_id, "replay")["status"] == "finished"
+
+
+def test_search_omission_is_saved_metadata_and_rerun_can_raise_cap(dashboard):
+    run_id = start(dashboard, max_search_calls=2)
+    artifact = dashboard.artifact(run_id, "01_scope/plan.json")
+    plan = json.loads(artifact["content"])
+    plan["queries"].append("A third focused query")
+    dashboard.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(plan),
+                                               expected_sha256=artifact["sha256"]))
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    data = dashboard.detail(run_id)
+    budget = data["search_budget"]
+    assert budget["saved_limit_warning"] and budget["used"] == 2
+    assert budget["omitted_queries"] == ["A third focused query"]
+    before = dashboard.manifest(run_id).usage.model_dump()
+    dashboard.detail(run_id)
+    assert dashboard.manifest(run_id).usage.model_dump() == before
+    result = dashboard.act(run_id, server.Action(action="rerun", stage="02_discover",
+                                               max_search_calls=5))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    budget = dashboard.detail(run_id)["search_budget"]
+    assert not budget["saved_limit_warning"]
+    assert budget["omitted_queries"] == []
+    assert budget["used"] == 3  # Earlier successful searches were reused from recordings.
+
+
+def test_limit_changes_cannot_silently_modify_an_existing_generation(dashboard):
+    run_id = start(dashboard)
+    with pytest.raises(ValueError, match="stage rerun"):
+        server.Action(action="retry", max_output_tokens=4000)
+    with pytest.raises(server.RequestError, match="lower"):
+        run_id = start(dashboard, guided=False)
+        dashboard.act(run_id, server.Action(action="rerun", stage="04_evidence", max_model_calls=1))
+
+
+@pytest.mark.parametrize("topic", ["architecture", "urban-trees"])
+def test_published_examples_remain_replayable_with_frozen_contracts(dashboard, topic):
+    source = Path(__file__).resolve().parents[1] / "examples" / topic
+    copied = server.replay(dashboard.root, source)
+    assert copied.manifest.status == "complete"
+    assert copied.manifest.usage.external_requests == 0
+    assert (copied.run / "report.md").read_bytes() == (source / "report.md").read_bytes()
+
+
+def test_pause_stops_automatic_mode_at_next_review_gate(dashboard, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    execute = server.Runtime.execute
+
+    def delayed(runtime, *args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return execute(runtime, *args, **kwargs)
+
+    monkeypatch.setattr(server.Runtime, "execute", delayed)
+    result = dashboard.start(server.NewRun(mode="demo", guided=False, request_id="pause-this-demo"))
+    assert entered.wait(5)
+    with pytest.raises(server.RequestError, match="current task"):
+        dashboard.act(result["run_id"], server.Action(action="approve"))
+    dashboard.act(result["run_id"], server.Action(action="pause"))
+    release.set()
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    manifest = dashboard.manifest(result["run_id"])
+    assert manifest.pending_stage == "01_scope" and manifest.status == "awaiting_review"
+    assert manifest.usage.model_requests == 1
+    assert dashboard.preferences(dashboard.locate(result["run_id"]))["guided"]
+
+
+def test_budget_failure_is_exposed_without_network(dashboard):
+    result = dashboard.start(server.NewRun(mode="demo", guided=False, max_model_calls=1,
+                                          request_id="exhaust-budget"))
+    job = wait_job(dashboard, result["job"])
+    assert job["status"] == "failed" and "limit is exhausted" in job["error"]
+    assert dashboard.detail(result["run_id"])["manifest"]["status"] == "failed"
+
+
+def test_retry_starts_an_orphaned_queued_run_without_checkpoint(dashboard):
+    fixture = json.loads((dashboard.root / "fixtures/architecture.json").read_text())
+    run = server.make_run(dashboard.root, server.ResearchBrief(question=fixture["question"]),
+                          "demo", server.Settings(), fixture="architecture")
+    assert not (run / "checkpoints.sqlite").exists()
+    assert action(dashboard, run.name, "retry")["status"] == "finished"
+    assert dashboard.manifest(run.name).pending_stage == "01_scope"
+    assert dashboard.manifest(run.name).usage.model_requests == 1
+
+
+def test_restarted_dashboard_resumes_saved_gate_without_repeating_generation(dashboard):
+    run_id = start(dashboard)
+    restarted = server.Dashboard(dashboard.root)
+    try:
+        assert action(restarted, run_id, "approve")["status"] == "finished"
+        assert restarted.manifest(run_id).pending_stage == "02_discover"
+        assert restarted.manifest(run_id).usage.model_requests == 1
+    finally:
+        restarted.close()
+
+
+def sparse_read(app, empty=False):
+    run_id = start(app)
+    action(app, run_id, "approve")
+    artifact = app.artifact(run_id, "02_discover/sources.json")
+    inventory = json.loads(artifact["content"])
+    inventory["sources"] = [] if empty else inventory["sources"][:1]
+    inventory["candidates"] = []
+    app.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(inventory),
+                                          expected_sha256=artifact["sha256"]))
+    assert action(app, run_id, "approve")["status"] == "finished"
+    return run_id
+
+
+def test_dashboard_requires_explicit_coverage_reason_before_evidence(dashboard):
+    run_id = sparse_read(dashboard)
+    data = dashboard.detail(run_id)
+    assert data["source_counts"]["usable"] == 1 and not data["summary"]["coverage"]["sufficient"]
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"]))
+    assert dashboard.manifest(run_id).usage.model_requests == 1
+    result = dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
+                          coverage_decision="continue_limited", coverage_reason="Narrow teaching demonstration.",
+                          expected_coverage=data["summary"]["coverage"]["assessment_signature"]))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    assert dashboard.manifest(run_id).pending_stage == "04_evidence"
+
+
+def test_dashboard_zero_coverage_cannot_be_approved(dashboard):
+    run_id = sparse_read(dashboard, empty=True)
+    data = dashboard.detail(run_id)
+    with pytest.raises(PipelineError, match="At least one usable"):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
+                          coverage_decision="continue_limited", coverage_reason="Try anyway",
+                          expected_coverage=data["summary"]["coverage"]["assessment_signature"]))
+    assert dashboard.manifest(run_id).usage.model_requests == 1
+
+
+def test_stale_coverage_choice_is_rejected(dashboard):
+    run_id = sparse_read(dashboard)
+    data = dashboard.detail(run_id)
+    with pytest.raises(server.RequestError, match="coverage changed"):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
+                          coverage_decision="continue_limited", coverage_reason="Narrow demonstration.",
+                          expected_coverage="0" * 64))
+    assert dashboard.manifest(run_id).pending_stage == "03_read"
+
+
+def test_dashboard_source_recovery_is_a_bounded_review_choice(dashboard):
+    run_id = sparse_read(dashboard)
+    data = dashboard.detail(run_id)
+    result = dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
+                          coverage_decision="find_more",
+                          expected_coverage=data["summary"]["coverage"]["assessment_signature"]))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    assert dashboard.manifest(run_id).pending_stage == "02_discover"
+    assert dashboard.manifest(run_id).acquisition_round == 1
+    assert dashboard.manifest(run_id).usage.model_requests == 1
+
+
+def test_document_upload_creates_a_copy_without_mutating_original(dashboard):
+    run_id = sparse_read(dashboard)
+    before = (dashboard.locate(run_id) / "manifest.json").read_bytes()
+    result = dashboard.add_document(run_id, server.DocumentUpload(
+        filename="extra-source.md", content_base64=base64.b64encode(b"A locally supplied research source.").decode(),
+        expected_review=dashboard.detail(run_id)["review_token"],
+    ))
+    job = wait_job(dashboard, result["job"])
+    assert job["status"] == "finished", job
+    target = job["target_run_id"]
+    assert target != run_id
+    assert dashboard.manifest(target).derived_from == run_id
+    assert dashboard.manifest(target).pending_stage == "02_discover"
+    assert dashboard.manifest(target).usage.model_requests == 0
+    assert dashboard.manifest(target).usage.search_requests == 0
+    assert (dashboard.locate(run_id) / "manifest.json").read_bytes() == before
+    assert list((dashboard.locate(target) / "inputs").glob("*.md"))
+    assert action(dashboard, target, "approve")["status"] == "finished"
+    assert dashboard.detail(target)["summary"]["coverage"]["sufficient"]
+
+
+@pytest.mark.parametrize("filename", ["../secret.md", "/etc/passwd", "file.exe", "a\\secret.md"])
+def test_upload_rejects_unsafe_names(dashboard, filename):
+    run_id = start(dashboard)
+    with pytest.raises(server.RequestError, match="filename"):
+        dashboard.add_document(run_id, server.DocumentUpload(filename=filename,
+                               content_base64=base64.b64encode(b"text").decode(),
+                               expected_review=dashboard.detail(run_id)["review_token"]))
+
+
+def test_legacy_runtime_and_guarded_copy_preserve_saved_data(dashboard):
+    from research_pipeline.compat import V1_HASH, legacy_module
+
+    old = legacy_module()
+    fixture = json.loads((dashboard.root / "fixtures/architecture.json").read_text())
+    path = old.make_run(dashboard.root, old.ResearchBrief(question=fixture["question"]),
+                        "demo", old.Settings(), fixture="architecture")
+    runtime = server.Runtime(dashboard.root, path)
+    runtime.execute(auto_approve=True)
+    assert runtime.manifest.implementation_sha256 == V1_HASH
+    assert runtime.manifest.status == "complete"
+    before = (path / "report.md").read_bytes()
+    assert not dashboard.detail(path.name)["guardrails"]
+    result = dashboard.act(path.name, server.Action(action="guarded_copy"))
+    job = wait_job(dashboard, result["job"])
+    assert job["status"] == "finished", job
+    target = job["target_run_id"]
+    assert dashboard.detail(target)["guardrails"]
+    assert dashboard.manifest(target).usage.model_requests == 0
+    assert dashboard.manifest(target).usage.search_requests == 0
+    assert (path / "report.md").read_bytes() == before
+    assert server.replay(dashboard.root, path).manifest.status == "complete"
+
+
+@pytest.mark.parametrize("path", ["../.env", ".env", "/etc/passwd", "01_scope/../../.env",
+                                 "checkpoint.sqlite", "history/report.md"])
+def test_artifact_boundaries(dashboard, path):
+    run_id = start(dashboard)
+    with pytest.raises((server.RequestError, PipelineError)):
+        dashboard.artifact(run_id, path)
+
+
+def test_symlink_cannot_expose_unrelated_files(dashboard, workspace):
+    run_id = start(dashboard)
+    unrelated = workspace / "private.txt"
+    unrelated.write_text("Do not expose")
+    (dashboard.locate(run_id) / "01_scope/escape.txt").symlink_to(unrelated)
+    with pytest.raises(PipelineError):
+        dashboard.artifact(run_id, "01_scope/escape.txt")
+
+
+def test_api_values_are_scrubbed(dashboard, monkeypatch):
+    secret = "test-credential-that-must-stay-private"
+    monkeypatch.setenv("HF_TOKEN", secret)
+    run_id = start(dashboard)
+    path = dashboard.locate(run_id) / "01_scope/note.md"
+    path.write_text(f"A source tried to leak {secret}")
+    assert secret not in json.dumps(dashboard.artifact(run_id, "01_scope/note.md"))
+    assert dashboard.state()["credentials"]["hugging_face"] is True
+    assert secret not in json.dumps(dashboard.state())
+
+
+def test_loopback_http_requires_session_and_same_origin(dashboard):
+    httpd = server.DashboardServer(("127.0.0.1", 0), dashboard)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+
+    def request(method, path, body=None, **headers):
+        client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        client.request(method, path, body=json.dumps(body) if body is not None else None,
+                       headers=headers)
+        response = client.getresponse()
+        result = response.status, dict(response.getheaders()), response.read()
+        client.close()
+        return result
+
+    try:
+        status, headers, body = request("GET", "/")
+        assert status == 200 and dashboard.token.encode() in body
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        assert request("GET", "/api/state")[0] == 403
+        auth = {"X-Dashboard-Token": dashboard.token}
+        assert request("GET", "/api/state", **auth)[0] == 200
+        assert request("GET", "/api/state", Host="attacker.example", **auth)[0] == 403
+        assert request("GET", "/api/state", Origin="https://attacker.example", **auth)[0] == 403
+        payload = {"mode": "demo", "request_id": "http-demo-test"}
+        assert request("POST", "/api/runs", payload, **auth)[0] == 403
+        auth.update(Origin=f"http://127.0.0.1:{port}", **{"Content-Type": "application/json"})
+        status, _, body = request("POST", "/api/runs", payload, **auth)
+        assert status == 202
+        result = json.loads(body)
+        assert wait_job(dashboard, result["job"])["status"] == "finished"
+        assert request("GET", "/.env", **auth)[0] == 404
+        assert request("GET", "/api/runs/not-a-run", **auth)[0] == 404
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(5)
+
+
+def test_bad_draft_is_rejected_before_resuming_and_remains_editable(dashboard):
+    run_id = start(dashboard)
+    for _ in range(4):
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    run = dashboard.locate(run_id)
+    path = run / "05_draft/draft.md"
+    path.write_text(path.read_text().replace("## Conclusion", "## Deleted conclusion"))
+    before = dashboard.manifest(run_id).usage.model_dump()
+    data = dashboard.detail(run_id)
+    with pytest.raises(PipelineError, match="Report checks failed"):
+        dashboard.act(run_id, server.Action(action="approve", expected_review=data["review_token"]))
+    assert dashboard.manifest(run_id).status == "awaiting_review"
+    assert "05_draft/draft.md" in dashboard.detail(run_id)["editable"]
+    assert dashboard.manifest(run_id).usage.model_dump() == before

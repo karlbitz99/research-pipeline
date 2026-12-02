@@ -1,0 +1,73 @@
+{
+  "validated_at": "2026-12-01T22:11:32.289753+00:00",
+  "implementation_sha256": "e4f91eae652ff8a6411f7829ef852bbe388b1b5a8ed6b7a917857ab4364ba0af",
+  "schema_version": 3,
+  "report_format": "structured-v1",
+  "tests_passed": 146,
+  "lint": "passed",
+  "submission_checks": "passed",
+  "external_requests": 0,
+  "new_live_schemas": "unverified by paid live smoke; mocked boundary tests passed",
+  "examples": [
+    {
+      "topic": "architecture",
+      "run_id": "2026-12-01-32d28a36e1",
+      "replay_run_id": "2026-12-01-replay-458f133c",
+      "status": "complete",
+      "report_sha256": "c86f604fdf407f7a14191b5af462142d460eb54a7080413919e6ff70ac02b7b8",
+      "review_gates": 6,
+      "edited_gates": [],
+      "identical_replay": true,
+      "external_requests": 0,
+      "report_format": "structured-v1",
+      "traceability_sha256": "4c0f8dba89d36dd0b2cd4065d29fe5953bc7043bc6ea65514ac4419855b9e4f8",
+      "cited_sources": 2,
+      "cited_evidence": 6,
+      "cited_paragraphs": 8,
+      "editorial_sidecar_required": false
+    },
+    {
+      "topic": "urban-trees",
+      "run_id": "2026-12-01-9284bd13e3",
+      "replay_run_id": "2026-12-01-replay-290182bc",
+      "status": "complete",
+      "report_sha256": "e3aeb1259c6d8d83b254b4a88470e75964e9a54e646d3293e6b536c8c4e03e7a",
+      "review_gates": 6,
+      "edited_gates": [],
+      "identical_replay": true,
+      "external_requests": 0,
+      "report_format": "structured-v1",
+      "traceability_sha256": "107b28d118f8a39e2c084809b7b5c59bc9c010f73fc7c02acfdef668d7d93e31",
+      "cited_sources": 2,
+      "cited_evidence": 4,
+      "cited_paragraphs": 7,
+      "editorial_sidecar_required": false
+    }
+  ],
+  "preserved_live_run": {
+    "original_run": "2026-12-01-017a49e49f",
+    "replay_run": "2026-12-01-replay-700da35c",
+    "identical_report": true,
+    "original_hashes_unchanged": true,
+    "external_requests": 0,
+    "usage_unchanged": {
+      "model_requests": 4,
+      "search_requests": 2,
+      "fetch_requests": 3,
+      "cache_hits": 5,
+      "prompt_tokens": 14964,
+      "completion_tokens": 6752,
+      "external_requests": 9
+    }
+  },
+  "browser_checks": [
+    "New run displays STRUCTURED REPORT and RENDERED REPORT",
+    "Main claim, cited supporting paragraphs, conclusion, references, evidence trail render directly from report.md",
+    "No editorial or whitespace sidecar required",
+    "Citation E1 opens approved exact excerpt, source URL, retrieval time, and normalized segment",
+    "Inspect saved passage navigates to reviewed source text",
+    "Conclusion navigation works",
+    "Provenance boundary comments remain in Markdown source but are hidden in rendered view"
+  ],
+  "limits": "Mechanics automate structure and exact provenance. Semantic support, source quality, relevance, and coverage still require review."
+}

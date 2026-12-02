@@ -1,0 +1,42 @@
+{
+  "validated_at": "2026-12-01T21:23:07.155992+00:00",
+  "automated_tests": {
+    "passed": 123,
+    "failed": 0
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "git_diff_whitespace": "passed"
+  },
+  "browser_checks": {
+    "completed_live_run_opens_rendered_report": true,
+    "headings_paragraphs_and_lists_visible": true,
+    "source_toggle_and_return_to_rendered_view": true,
+    "citation_opens_evidence_record": true,
+    "narrow_layout_inspected": true,
+    "offline_demo_completion_automatically_opens_report": true,
+    "temporary_qa_tab_closed": true
+  },
+  "reading_copy": {
+    "run_id": "2026-12-01-017a49e49f",
+    "source_sha256": "c57bf5ac441a2a0a52099a94b568de2a47971626bec02f1e3db08f77e3f7493a",
+    "changes_whitespace_only": true,
+    "original_report_and_manifest_unchanged": true,
+    "metadata": "factory/report-presentation.json",
+    "stale_content_changing_or_malformed_copies_rejected": true
+  },
+  "offline_browser_qa_run": "2026-12-01-fd7c49c3ce",
+  "live_run_status": "complete",
+  "live_usage_unchanged_during_rendering": {
+    "model_requests": 4,
+    "search_requests": 2,
+    "fetch_requests": 3,
+    "cache_hits": 5,
+    "prompt_tokens": 14964,
+    "completion_tokens": 6752,
+    "external_requests": 9
+  },
+  "new_live_requests": 0,
+  "limitations": "Formatting preserves all original wording, claims, citations, warnings, and limitations. It does not independently validate research quality."
+}

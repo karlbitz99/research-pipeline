@@ -1,0 +1,32 @@
+{
+  "checked_at": "2026-12-01T19:12:26.929854+00:00",
+  "tests_passed": 82,
+  "dashboard_tests": 29,
+  "ruff": "passed",
+  "javascript_syntax": "passed",
+  "core_implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+  "published_examples_replay": "both passed unchanged",
+  "recovery": {
+    "checked_at": "2026-12-01T19:10:04.702041+00:00",
+    "run_id": "2026-12-01-46e168c5ef",
+    "status": "awaiting_review",
+    "stage": "04_evidence",
+    "generation": 2,
+    "model": "Qwen/Qwen3-32B:deepinfra",
+    "max_output_tokens": 4000,
+    "model_requests": 5,
+    "search_requests": 2,
+    "fetch_requests": 3,
+    "evidence_count": 4,
+    "exact_excerpt_validation": "passed after recorded assistant corrections",
+    "upstream_approved_hashes": "unchanged",
+    "human_review": "pending"
+  },
+  "browser_checks": [
+    "new defaults: 8 model requests, 5 searches, 3 sources, 4000 output tokens",
+    "editable rerun dialog opened and cancelled without execution",
+    "saved search-omission explanation visible",
+    "Evidence awaiting review with 4 records, edited marker, 5/8 calls and no error spinner"
+  ],
+  "scope_of_live_test": "Only Evidence rerun; two new model requests, zero new searches/fetches. Assistant corrected the reviewed evidence without external requests. No end-to-end live report claimed."
+}

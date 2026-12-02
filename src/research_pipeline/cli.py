@@ -6,7 +6,8 @@ from typing import Annotated
 
 import typer
 
-from .engine import Runtime, make_run, run_lock, stage_name
+from .compat import is_legacy
+from .engine import Runtime, derive_run, make_run, run_lock, stage_name
 from .engine import replay as replay_run
 from .engine import rerun as rerun_stage
 from .models import ResearchBrief, RunManifest, Settings
@@ -42,6 +43,14 @@ def show(runtime: Runtime) -> None:
         typer.echo(f"Report: {runtime.run / 'report.md'}")
     else:
         typer.echo(f"Next: uv run --no-editable research review {manifest.run_id} --approve")
+    coverage_path = runtime.run / "03_read/coverage.json"
+    if manifest.pending_stage == "03_read" and coverage_path.exists():
+        coverage = read_json(coverage_path)
+        typer.echo(f"Coverage: {coverage['usable_sources']}/{coverage['target_sources']} usable sources.")
+        if not coverage["sufficient"]:
+            typer.echo("Choose --approve --find-more, --approve --accept-limited 'reason', or add a document with upgrade --input PATH.")
+    if is_legacy(runtime.run):
+        typer.echo(f"Version-pinned legacy run. Use research upgrade {manifest.run_id} for source guardrails.")
 
 
 def fail(exc: Exception) -> None:
@@ -82,6 +91,10 @@ def run(
     max_search_calls: Annotated[int, typer.Option(min=1, max=100)] = 5,
     max_model_calls: Annotated[int, typer.Option(min=1, max=200)] = 16,
     max_sources: Annotated[int, typer.Option(min=1, max=50)] = 8,
+    target_sources: Annotated[int, typer.Option(min=1, max=50)] = 3,
+    max_fetch_calls: Annotated[int, typer.Option(min=1, max=200)] = 8,
+    candidate_pool: Annotated[int, typer.Option(min=1, max=200)] = 10,
+    max_output_tokens: Annotated[int, typer.Option(min=256, max=8000)] = 4000,
     auto_approve: bool = False,
 ) -> None:
     """Research a new question using explicitly selected live APIs (credits may be required)."""
@@ -95,6 +108,10 @@ def run(
         settings.limits.model_requests = max_model_calls
         settings.limits.search_requests = max_search_calls
         settings.limits.sources = max_sources
+        settings.limits.target_sources = target_sources
+        settings.limits.fetch_requests = max_fetch_calls
+        settings.limits.candidate_pool = candidate_pool
+        settings.limits.max_output_tokens = max_output_tokens
         root = workspace()
         target = make_run(root, ResearchBrief(question=question, audience=audience), mode, settings, input)
         typer.echo(f"Created live run: {target.name}")
@@ -120,11 +137,16 @@ def status(run_id: str) -> None:
 
 
 @app.command()
-def review(run_id: str, approve: bool = False, auto_approve: bool = False, retry: bool = False) -> None:
+def review(run_id: str, approve: bool = False, auto_approve: bool = False, retry: bool = False,
+           find_more: bool = False, accept_limited: str | None = None) -> None:
     """Approve edited stage files, or retry a failed generation with --retry."""
     try:
         root = workspace()
         target = locate(root, run_id)
+        if (find_more or accept_limited is not None) and not approve:
+            raise PipelineError("Coverage choices require --approve at Read review.")
+        if find_more and accept_limited is not None:
+            raise PipelineError("Choose either --find-more or --accept-limited, not both.")
         with run_lock(target):
             runtime = Runtime(root, target)
             if runtime.manifest.status == "complete":
@@ -143,6 +165,11 @@ def review(run_id: str, approve: bool = False, auto_approve: bool = False, retry
                 stage = runtime.manifest.pending_stage or ""
                 runtime.check_upstream(stage)
                 runtime.validate(stage)
+                if find_more or accept_limited is not None:
+                    if is_legacy(target):
+                        raise PipelineError("Use upgrade to create a guarded copy before making coverage decisions.")
+                    runtime.review_coverage("find_more" if find_more else "continue_limited",
+                                            accept_limited or "")
                 runtime.execute(resume=True, auto_approve=auto_approve)
         show(runtime)
     except Exception as exc:
@@ -156,6 +183,11 @@ def rerun(
     auto_approve: bool = False,
     max_model_calls: Annotated[int | None, typer.Option(min=1, max=200)] = None,
     max_search_calls: Annotated[int | None, typer.Option(min=1, max=100)] = None,
+    max_fetch_calls: Annotated[int | None, typer.Option(min=1, max=200)] = None,
+    target_sources: Annotated[int | None, typer.Option(min=1, max=50)] = None,
+    max_sources: Annotated[int | None, typer.Option(min=1, max=50)] = None,
+    candidate_pool: Annotated[int | None, typer.Option(min=1, max=200)] = None,
+    max_output_tokens: Annotated[int | None, typer.Option(min=256, max=8000)] = None,
 ) -> None:
     """Preserve history and regenerate a stage and its dependents using current instructions."""
     try:
@@ -163,7 +195,41 @@ def rerun(
         target = locate(root, run_id)
         with run_lock(target):
             runtime = rerun_stage(root, target, stage_name(from_stage), auto_approve,
-                                  max_model_calls, max_search_calls)
+                                  max_model_calls, max_search_calls, max_fetch_calls=max_fetch_calls,
+                                  target_sources=target_sources, max_sources=max_sources,
+                                  candidate_pool=candidate_pool, max_output_tokens=max_output_tokens)
+        show(runtime)
+    except Exception as exc:
+        fail(exc)
+
+
+@app.command()
+def upgrade(run_id: str, input: Path | None = None,
+            target_sources: Annotated[int, typer.Option(min=1, max=50)] = 3,
+            max_fetch_calls: Annotated[int, typer.Option(min=1, max=200)] = 8,
+            max_sources: Annotated[int, typer.Option(min=1, max=50)] = 8) -> None:
+    """Create a guarded copy with inherited Scope; optionally add a PDF/Markdown document."""
+    try:
+        root = workspace()
+        source = locate(root, run_id)
+        settings = read_record(source / "manifest.json", RunManifest).settings
+        settings.limits.target_sources = target_sources
+        settings.limits.sources = max_sources
+        settings.limits.fetch_requests = max_fetch_calls
+        settings.limits.candidate_pool = max(10, target_sources)
+        settings.limits.search_requests = max(5, settings.limits.search_requests)
+        settings.limits.max_output_tokens = max(4000, settings.limits.max_output_tokens)
+        document = None
+        if input is not None:
+            path = input.expanduser().resolve()
+            if not path.is_file() or path.stat().st_size > settings.limits.download_bytes:
+                raise PipelineError("Choose an existing PDF or Markdown document within the size limit.")
+            document = path.name, path.read_bytes()
+        with run_lock(source):
+            target = derive_run(root, source, settings, document)
+        with run_lock(target):
+            runtime = Runtime(root, target)
+            runtime.execute()
         show(runtime)
     except Exception as exc:
         fail(exc)

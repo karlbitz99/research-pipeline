@@ -14,6 +14,11 @@ class Record(BaseModel):
 class Limits(Record):
     search_requests: int = Field(default=5, ge=1, le=100)
     sources: int = Field(default=8, ge=1, le=50)
+    target_sources: int = Field(default=3, ge=1, le=50)
+    candidate_pool: int = Field(default=10, ge=1, le=200)
+    fetch_requests: int = Field(default=8, ge=1, le=200)
+    acquisition_rounds: int = Field(default=1, ge=0, le=1)
+    retry_wait_seconds: int = Field(default=30, ge=0, le=30)
     model_requests: int = Field(default=16, ge=1, le=200)
     followup_rounds: int = Field(default=1, ge=0, le=1)
     max_output_tokens: int = Field(default=2000, ge=256, le=8000)
@@ -43,21 +48,49 @@ class ResearchPlan(Record):
 
 
 class Source(Record):
-    id: str
+    id: str = Field(pattern=r"^S[0-9a-f]{12}$")
     title: str
     kind: Literal["web", "local"]
     location: str
     snippet: str = ""
-    status: Literal["discovered", "read", "partial", "failed"] = "discovered"
+    status: Literal["discovered", "read", "partial", "failed", "unavailable",
+                    "temporary_error", "unsupported", "duplicate"] = "discovered"
     retrieved_at: str | None = None
     content_sha256: str | None = None
     note: str = ""
+    discovery_queries: list[str] = Field(default_factory=list)
+    rank_reason: str = ""
+    http_status: int | None = None
+    failure_kind: str | None = None
+    attempts: int = 0
+    total_segments: int = 0
+    selected_segments: int = 0
+    text_sha256: str | None = None
+    duplicate_of: str | None = None
 
 
 class SourceInventory(Record):
     sources: list[Source]
     queries: list[str]
     notes: list[str] = Field(default_factory=list)
+    candidates: list[Source] = Field(default_factory=list)
+    replacements: list[dict[str, str]] = Field(default_factory=list)
+
+
+class CoverageAssessment(Record):
+    target_sources: int
+    usable_sources: int
+    distinct_origins: int
+    attempted_sources: int
+    fetch_requests_used: int
+    fetch_request_limit: int
+    candidate_count: int
+    sufficient: bool
+    synthetic: bool = False
+    issues: list[str]
+    decision: Literal["pending", "continue_limited", "find_more"] = "pending"
+    reason: str = Field(default="", max_length=2000)
+    assessment_signature: str = ""
 
 
 class Segment(Record):
@@ -93,6 +126,50 @@ class EvidenceSet(Record):
 
 class Draft(Record):
     markdown: str = Field(min_length=1)
+
+
+class Passage(Record):
+    id: str
+    source_id: str
+    segment_id: str
+    start: int
+    end: int
+    text: str
+
+
+class Passages(Record):
+    passages: list[Passage]
+
+
+class EvidenceSelection(Record):
+    passage_id: str
+    claim: str = Field(min_length=1, max_length=1200)
+    kind: Literal["supported", "inference", "conflict"]
+    explanation: str = Field(max_length=1600)
+
+
+class EvidenceSelections(Record):
+    new_items: list[EvidenceSelection] = Field(max_length=6)
+    gaps: list[str]
+    followup_queries: list[str] = Field(max_length=2)
+
+
+class CitedParagraph(Record):
+    text: str = Field(min_length=1, max_length=5000)
+    evidence_ids: list[str] = Field(min_length=1, max_length=12)
+
+
+class SupportingParagraph(CitedParagraph):
+    heading: str = Field(min_length=1, max_length=200)
+
+
+class ReportComposition(Record):
+    title: str = Field(min_length=1, max_length=300)
+    main_claim: CitedParagraph
+    supporting_paragraphs: list[SupportingParagraph] = Field(min_length=1, max_length=8)
+    conclusion: CitedParagraph
+    disagreements: list[CitedParagraph] = Field(max_length=6)
+    limitations: list[str] = Field(max_length=20)
 
 
 class Issue(Record):
@@ -133,10 +210,12 @@ class ReviewDecision(Record):
     before_hashes: dict[str, str]
     after_hashes: dict[str, str]
     snapshot: str
+    inherited_from: str | None = None
 
 
 class RunManifest(Record):
     schema_version: int = 1
+    report_format: Literal["legacy-markdown", "structured-v1"] = "legacy-markdown"
     run_id: str
     started_at: str
     brief_sha256: str = ""
@@ -149,6 +228,9 @@ class RunManifest(Record):
     generation: int = 1
     entry_stage: str = STAGES[0]
     round: int = 0
+    semantic_round: int = 0
+    acquisition_round: int = 0
+    derived_from: str | None = None
     status: Literal["running", "awaiting_review", "failed", "complete"] = "running"
     pending_stage: str | None = None
     error: str | None = None

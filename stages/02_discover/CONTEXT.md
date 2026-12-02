@@ -10,14 +10,19 @@
 
 ## Process
 
-Deterministic Python calls SerpApi, preserves result order, removes duplicate canonical URLs,
-and places local inputs before web candidates. A follow-up pass uses the approved evidence
-stage's proposed queries and retains the previous approved inventory. Enforce run limits.
+Deterministic Python calls SerpApi for the planned queries, removes duplicate canonical URLs,
+and collects a bounded candidate pool across all queries before selection. Local inputs
+come first. A visible relevance/domain heuristic ranks web candidates, with different
+hosts preferred before repeated hosts; this is not proof of quality or independence.
+Retain reserve candidates and their query provenance. A follow-up or recovery pass retains
+the approved Read inventory, including unavailable sources and replacement history.
 Snippet text is discovery metadata, not evidence. No model call occurs in this stage.
 
 ## Outputs
 
-`02_discover/sources.json` is authoritative. Remove or reorder sources here before approval.
+`02_discover/sources.json` is authoritative. `sources` are selected entries; `candidates`
+are reserve entries. Remove or reorder either list before approval; removed selected
+entries are not silently reintroduced from reserves.
 Local sources must be existing explicit inputs; source IDs remain stable.
 
 ## Verify

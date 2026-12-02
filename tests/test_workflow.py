@@ -157,6 +157,12 @@ def test_one_followup_round_is_bounded_and_replay_matches(new_run, workspace):
     runtime.execute(resume=True)
     assert runtime.manifest.pending_stage == "02_discover"
     runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.pending_stage == "03_read"
+    coverage_path = runtime.run / "03_read/coverage.json"
+    coverage = read_json(coverage_path)
+    coverage.update(decision="continue_limited", reason="The teaching fixture has no additional sources.")
+    write_json(coverage_path, coverage)
+    runtime.execute(resume=True, auto_approve=True)
     assert runtime.manifest.status == "complete"
     assert runtime.manifest.round == 1
     assert runtime.manifest.usage.search_requests == 3
@@ -186,7 +192,7 @@ def test_local_markdown_is_copied_and_failure_is_visible(new_run, tmp_path):
     runtime.execute(auto_approve=True)
     inventory = read_json(runtime.run / "03_read/sources.json")
     failed = [source for source in inventory["sources"] if source["kind"] == "local"][0]
-    assert failed["status"] == "failed"
+    assert failed["status"] == "unsupported"
     assert "No extractable text" in failed["note"]
     assert "No extractable text" in (runtime.run / "report.md").read_text()
 
@@ -204,7 +210,7 @@ def test_forged_excerpt_is_rejected_at_review(new_run):
         runtime.validate("04_evidence")
 
 
-def test_no_usable_sources_is_an_explicit_incomplete_result(new_run):
+def test_no_usable_sources_blocks_evidence_even_in_automatic_mode(new_run):
     runtime = new_run()
     runtime.execute()
     runtime.execute(resume=True)
@@ -213,8 +219,12 @@ def test_no_usable_sources_is_an_explicit_incomplete_result(new_run):
     data["sources"] = []
     write_json(path, data)
     runtime.execute(resume=True, auto_approve=True)
-    assert "No usable source text" in (runtime.run / "report.md").read_text()
-    assert read_json(runtime.run / "04_evidence/evidence.json")["items"] == []
+    assert runtime.manifest.status == "awaiting_review"
+    assert runtime.manifest.pending_stage == "03_read"
+    assert not (runtime.run / "04_evidence/evidence.json").exists()
+    assert not (runtime.run / "report.md").exists()
+    with pytest.raises(PipelineError, match="No usable source text"):
+        runtime.execute(resume=True)
 
 
 def test_recorded_failures_and_integrity_are_enforced(new_run, workspace):

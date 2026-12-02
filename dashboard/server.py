@@ -1,0 +1,1107 @@
+"""Loopback-only dashboard for the existing research runtime.
+
+Start: uv run --env-file .env --no-editable python dashboard/server.py
+This module lives outside the runtime package so UI changes do not invalidate replay.
+"""
+
+import argparse
+import base64
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Literal
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from research_pipeline.compat import is_legacy
+from research_pipeline.engine import (
+    Runtime,
+    derive_run,
+    make_run,
+    replay,
+    rerun,
+    run_lock,
+    stage_name,
+)
+from research_pipeline.models import (
+    STAGES,
+    CoverageAssessment,
+    Documents,
+    EvidenceSet,
+    ResearchBrief,
+    RunManifest,
+    Settings,
+    SourceInventory,
+)
+from research_pipeline.storage import (
+    PipelineError,
+    canonical,
+    digest,
+    read_json,
+    read_record,
+    safe_error,
+    scrub,
+    within,
+    write_json,
+    write_text,
+)
+from research_pipeline.validation import CITATION, citation_issues, evidence_issues
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = Path(__file__).resolve().parent / "static"
+META = [
+    ("Scope", "Define the question", "A focused plan, subquestions, and search criteria.", "Model"),
+    ("Discover", "Find relevant sources", "Search candidates, remove duplicates, and select sources.", "Search + code"),
+    ("Read", "Extract source text", "Readable text with page and paragraph identifiers.", "Code"),
+    ("Evidence", "Connect claims to sources", "Exact excerpts, interpretations, disagreements, and gaps.", "Model"),
+    ("Draft", "Build the report", "Synthesize the approved evidence with citation markers.", "Model"),
+    ("Verify", "Check the support", "Mechanical citation checks plus an advisory semantic review.", "Code + model"),
+]
+CANONICAL = {
+    "01_scope": ["plan.json"], "02_discover": ["sources.json"],
+    "03_read": ["sources.json", "coverage.json"], "04_evidence": ["evidence.json"],
+    "05_draft": ["draft.md"], "06_verify": ["audit.json"],
+}
+SAFE_ROOT_FILES = {"brief.json", "manifest.json", "report.md", "report.reviewed.md", "sources.md", "usage.json", "traceability.json"}
+REVISION_INPUTS = ("report.md", "04_evidence/evidence.json", "03_read/documents.json",
+                   "03_read/sources.json", "06_verify/audit.json")
+SAFE_FOLDERS = {*STAGES, "recordings", "factory", "reviews"}
+RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
+
+
+class RequestError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        self.status = status
+        super().__init__(message)
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NewRun(RequestModel):
+    question: str = Field(default="", max_length=4000)
+    audience: str = Field(default="A curious reader", min_length=1, max_length=1000)
+    mode: Literal["live", "demo"] = "live"
+    fixture: Literal["architecture", "urban-trees"] = "architecture"
+    guided: bool = True
+    max_model_calls: int = Field(default=8, ge=1, le=50)
+    max_search_calls: int = Field(default=5, ge=1, le=20)
+    max_sources: int = Field(default=8, ge=1, le=50)
+    target_sources: int = Field(default=3, ge=1, le=50)
+    max_fetch_calls: int = Field(default=8, ge=1, le=200)
+    candidate_pool: int = Field(default=10, ge=1, le=200)
+    max_output_tokens: int = Field(default=4000, ge=256, le=8000)
+    request_id: str = Field(min_length=8, max_length=100)
+
+    @model_validator(mode="after")
+    def valid_question(self):
+        self.question = self.question.strip()
+        if self.mode == "live" and len(self.question) < 3:
+            raise ValueError("Enter a research question of at least three characters.")
+        if self.target_sources > min(self.max_sources, self.candidate_pool):
+            raise ValueError("The usable-source target cannot exceed the source or candidate cap.")
+        return self
+
+
+class Action(RequestModel):
+    action: Literal["approve", "retry", "rerun", "replay", "pause", "guarded_copy", "reopen_evidence", "restore_evidence"]
+    stage: str | None = None
+    expected_review: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    max_model_calls: int | None = Field(default=None, ge=1, le=200)
+    max_search_calls: int | None = Field(default=None, ge=1, le=100)
+    max_output_tokens: int | None = Field(default=None, ge=256, le=8000)
+    target_sources: int | None = Field(default=None, ge=1, le=50)
+    max_sources: int | None = Field(default=None, ge=1, le=50)
+    max_fetch_calls: int | None = Field(default=None, ge=1, le=200)
+    candidate_pool: int | None = Field(default=None, ge=1, le=200)
+    coverage_decision: Literal["find_more", "continue_limited"] | None = None
+    coverage_reason: str = Field(default="", max_length=2000)
+    expected_coverage: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_evidence: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def settings_only_on_rerun(self):
+        if self.action not in {"rerun", "guarded_copy"} and any(value is not None for value in (
+            self.max_model_calls, self.max_search_calls, self.max_output_tokens,
+            self.target_sources, self.max_sources, self.max_fetch_calls, self.candidate_pool,
+        )):
+            raise ValueError("Limit changes require a stage rerun to preserve replay history.")
+        if self.coverage_decision and self.action != "approve":
+            raise ValueError("Coverage choices apply only to Read approval.")
+        if self.coverage_decision == "continue_limited" and not self.coverage_reason.strip():
+            raise ValueError("Explain why continuing with limited coverage is appropriate.")
+        if (self.action == "restore_evidence") != (self.expected_evidence is not None):
+            raise ValueError("Restoring approved Evidence requires its current candidate hash.")
+        return self
+
+
+class DocumentUpload(RequestModel):
+    filename: str = Field(min_length=1, max_length=180)
+    content_base64: str = Field(min_length=1, max_length=14_000_000)
+    expected_review: str = Field(pattern=r"^[a-f0-9]{64}$")
+    options: Action | None = None
+
+
+class EditArtifact(RequestModel):
+    path: str = Field(min_length=1, max_length=500)
+    content: str = Field(max_length=200000)
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def review_token(manifest: RunManifest) -> str:
+    return digest(canonical([manifest.generation, manifest.round, manifest.pending_stage,
+                             len(manifest.reviews), manifest.status]))
+
+
+class Dashboard:
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.token = secrets.token_urlsafe(32)
+        self.lock = threading.RLock()
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research")
+        self.jobs: dict[str, dict] = {}
+        self.requests: dict[str, tuple[str, dict]] = {}
+        self.stopping = threading.Event()
+
+    def close(self):
+        self.stopping.set()
+        with self.lock:
+            for job in self.jobs.values():
+                job["pause"].set()
+        self.pool.shutdown(wait=True, cancel_futures=True)
+
+    def locate(self, run_id: str) -> Path:
+        if not RUN_ID.fullmatch(run_id):
+            raise RequestError("Invalid run ID.", 404)
+        run = within(self.root / "runs", run_id)
+        if not (run / "manifest.json").is_file():
+            raise RequestError("Run not found.", 404)
+        return run
+
+    def manifest(self, run_id: str) -> RunManifest:
+        return read_record(self.locate(run_id) / "manifest.json", RunManifest)
+
+    def preferences(self, run: Path) -> dict:
+        path = run / "dashboard.json"
+        return read_json(path) if path.exists() else {"guided": True}
+
+    def active_job(self, run_id: str) -> dict | None:
+        with self.lock:
+            return next((job for job in reversed(list(self.jobs.values()))
+                         if run_id in {job["run_id"], job["target_run_id"]}
+                         and job["status"] in {"queued", "running"}), None)
+
+    @staticmethod
+    def public_job(job: dict) -> dict:
+        return {key: value for key, value in job.items() if key != "pause"}
+
+    def get_job(self, job_id: str) -> dict:
+        with self.lock:
+            if job_id not in self.jobs:
+                raise RequestError("Job not found.", 404)
+            return scrub(self.public_job(self.jobs[job_id]))
+
+    def submit(self, run_id: str, operation) -> dict:
+        with self.lock:
+            if self.stopping.is_set():
+                raise RequestError("The dashboard is shutting down.", 503)
+            if self.active_job(run_id):
+                raise RequestError("This run already has an active task.", 409)
+            if sum(job["status"] in {"queued", "running"} for job in self.jobs.values()) >= 5:
+                raise RequestError("The local queue is full. Wait for a task to finish.", 429)
+            job_id = secrets.token_hex(12)
+            job = {"id": job_id, "run_id": run_id, "status": "queued", "created_at": timestamp(),
+                   "finished_at": None, "error": None, "target_run_id": run_id,
+                   "pause": threading.Event()}
+            self.jobs[job_id] = job
+
+            def work():
+                with self.lock:
+                    job["status"] = "running"
+                try:
+                    target = operation(job["pause"])
+                    with self.lock:
+                        if target:
+                            job["target_run_id"] = target
+                        job["status"] = "finished"
+                except Exception as exc:
+                    with self.lock:
+                        job["status"], job["error"] = "failed", safe_error(exc)
+                finally:
+                    with self.lock:
+                        job["finished_at"] = timestamp()
+
+            self.pool.submit(work)
+            return self.public_job(job)
+
+    def execute(self, run: Path, pause: threading.Event, *, resume=False, retry=False):
+        with run_lock(run):
+            runtime = Runtime(self.root, run)
+            if retry:
+                # A queued run may have been saved before the worker ever invoked
+                # the graph. Start it with input rather than resuming an absent checkpoint.
+                config = {"configurable": {"thread_id":
+                          f"{runtime.manifest.run_id}:{runtime.manifest.generation}"}}
+                with sqlite3.connect(run / "checkpoints.sqlite") as connection:
+                    retry = SqliteSaver(connection).get_tuple(config) is not None
+            runtime.execute(resume=resume, retry=retry)
+            # Advance one checkpoint at a time. A pause or shutdown stops before
+            # approving another stage, after the current request has returned.
+            while (runtime.manifest.status == "awaiting_review"
+                   and not self.preferences(run).get("guided", True)
+                   and not pause.is_set() and not self.stopping.is_set()):
+                if not is_legacy(run) and runtime.manifest.pending_stage == "03_read":
+                    coverage = read_record(run / "03_read/coverage.json", CoverageAssessment)
+                    if not coverage.sufficient and coverage.decision == "pending":
+                        break
+                runtime.execute(resume=True)
+        return run.name
+
+    def start(self, payload: NewRun) -> dict:
+        with self.lock:
+            signature = digest(canonical(payload.model_dump()))
+            if payload.request_id in self.requests:
+                previous_signature, result = self.requests[payload.request_id]
+                if signature != previous_signature:
+                    raise RequestError("The request ID was reused with different content.", 409)
+                return result
+            if sum(job["status"] in {"queued", "running"} for job in self.jobs.values()) >= 5:
+                raise RequestError("The local queue is full. Wait for a task to finish.", 429)
+            settings = Settings(
+                model=os.environ.get("HF_MODEL_ID", "Qwen/Qwen3-32B:deepinfra"),
+                provider=os.environ.get("HF_PROVIDER", "auto"),
+            )
+            settings.limits.model_requests = payload.max_model_calls
+            settings.limits.search_requests = payload.max_search_calls
+            settings.limits.sources = payload.max_sources
+            settings.limits.target_sources = payload.target_sources
+            settings.limits.fetch_requests = payload.max_fetch_calls
+            settings.limits.candidate_pool = payload.candidate_pool
+            settings.limits.max_output_tokens = payload.max_output_tokens
+            question = payload.question
+            fixture = payload.fixture if payload.mode == "demo" else None
+            if fixture:
+                question = read_json(self.root / "fixtures" / f"{fixture}.json")["question"]
+            run = make_run(self.root, ResearchBrief(question=question, audience=payload.audience),
+                           payload.mode, settings, fixture=fixture)
+            write_json(run / "dashboard.json", {"guided": payload.guided})
+            job = self.submit(run.name, lambda pause: self.execute(run, pause))
+            result = {"run_id": run.name, "job": job}
+            self.requests[payload.request_id] = (signature, result)
+            return result
+
+    def act(self, run_id: str, payload: Action) -> dict:
+        with self.lock:
+            return self._act(run_id, payload)
+
+    def _act(self, run_id: str, payload: Action) -> dict:
+        run = self.locate(run_id)
+        manifest = self.manifest(run_id)
+        if payload.action == "pause":
+            with self.lock:
+                job = self.active_job(run_id)
+                if not job:
+                    raise RequestError("No active task to pause.", 409)
+                job["pause"].set()
+                write_json(run / "dashboard.json", {"guided": True})
+                return {"run_id": run_id, "job": self.public_job(job)}
+        if self.active_job(run_id):
+            raise RequestError("Wait for the current task to finish.", 409)
+        if payload.action == "guarded_copy":
+            return self.start_copy(run_id, payload)
+        if payload.action == "reopen_evidence":
+            if payload.expected_review != review_token(manifest):
+                raise RequestError("The review gate changed. Reload before reopening Evidence.", 409)
+            return {"run_id": run_id, "job": self.submit(
+                run_id, lambda pause: self.reopen_evidence(run, payload.expected_review)
+            )}
+        if payload.action == "restore_evidence":
+            if payload.expected_review != review_token(manifest):
+                raise RequestError("The review gate changed. Reload before restoring Evidence.", 409)
+            return {"run_id": run_id, "job": self.submit(
+                run_id, lambda pause: self.restore_evidence(run, payload.expected_review,
+                                                          payload.expected_evidence)
+            )}
+        if payload.action == "approve":
+            if manifest.status != "awaiting_review":
+                raise RequestError("This run is not waiting for review.", 409)
+            if payload.expected_review != review_token(manifest):
+                raise RequestError("The review gate changed. Reload and inspect the current handoff.", 409)
+            if manifest.pending_stage == "03_read":
+                if is_legacy(run):
+                    data = self.detail(run_id)
+                    if data["source_counts"]["usable"] < data["source_counts"]["target"]:
+                        raise RequestError("This legacy run has limited coverage. Create a guarded copy to recover sources or explicitly review coverage with the new runtime.", 409)
+                else:
+                    with run_lock(run):
+                        runtime = Runtime(self.root, run)
+                        runtime.validate("03_read")
+                        coverage = read_record(run / "03_read/coverage.json", CoverageAssessment)
+                        if payload.coverage_decision:
+                            if payload.expected_coverage != coverage.assessment_signature:
+                                raise RequestError("Source coverage changed; inspect it again before deciding.", 409)
+                            runtime.review_coverage(payload.coverage_decision, payload.coverage_reason,
+                                                    payload.expected_coverage)
+                        runtime.require_coverage_decision()
+            elif payload.coverage_decision:
+                raise RequestError("Coverage decisions can only be recorded at Read review.")
+            if manifest.pending_stage in {"04_evidence", "05_draft"}:
+                # Reject bad quotes or report structure before resuming the interrupt. The handoff
+                # remains editable and completed generation is never repeated.
+                with run_lock(run):
+                    runtime = Runtime(self.root, run)
+                    runtime.check_upstream(manifest.pending_stage)
+                    runtime.validate(manifest.pending_stage)
+            return {"run_id": run_id, "job": self.submit(
+                run_id, lambda pause: self.execute(run, pause, resume=True)
+            )}
+        if payload.action == "retry":
+            if manifest.status not in {"failed", "running"}:
+                raise RequestError("Only a failed or interrupted run can be resumed.", 409)
+            return {"run_id": run_id, "job": self.submit(
+                run_id, lambda pause: self.execute(run, pause, retry=True)
+            )}
+        if payload.action == "rerun":
+            if not payload.stage:
+                raise RequestError("Choose a stage to rerun.")
+            stage = stage_name(payload.stage)
+            if payload.expected_review and payload.expected_review != review_token(manifest):
+                raise RequestError("The run changed. Reload it before rerunning a stage.", 409)
+            for value, used in ((payload.max_model_calls, manifest.usage.model_requests),
+                                (payload.max_search_calls, manifest.usage.search_requests)):
+                if value is not None and value < used:
+                    raise RequestError("A request cap cannot be lower than the requests already used.")
+
+            def regenerate(pause):
+                with run_lock(run):
+                    runtime = Runtime(self.root, run)
+                    if runtime.manifest.mode == "replay":
+                        raise PipelineError("Replay runs are frozen. Rerun the original run instead.")
+                    runtime.check_upstream(stage)
+                    previous = runtime.manifest.model_dump(mode="json")
+                    generation = runtime.manifest.generation + 1
+                    write_json(run / f"history/dashboard-before-{generation}/manifest.json", previous)
+                    changes = {key: value for key, value in payload.model_dump().items()
+                               if key.startswith("max_") and value is not None}
+                    write_json(run / f"factory/dashboard-rerun-{generation}.json", {
+                        "requested_at": timestamp(), "from_stage": stage, "limits": changes,
+                        "previous_settings": previous["settings"],
+                    })
+                    runtime = rerun(self.root, run, stage,
+                                    max_model_calls=payload.max_model_calls,
+                                    max_search_calls=payload.max_search_calls,
+                                    max_output_tokens=payload.max_output_tokens,
+                                    max_fetch_calls=payload.max_fetch_calls,
+                                    max_sources=payload.max_sources, target_sources=payload.target_sources,
+                                    candidate_pool=payload.candidate_pool)
+                if not self.preferences(run).get("guided", True) and not pause.is_set():
+                    return self.execute(run, pause, resume=True)
+                return runtime.manifest.run_id
+
+            return {"run_id": run_id, "job": self.submit(run_id, regenerate)}
+        if manifest.status != "complete":
+            raise RequestError("Replay requires a completed run.", 409)
+
+        def reproduce(pause):
+            with run_lock(run):
+                runtime = replay(self.root, run)
+            return runtime.manifest.run_id
+
+        return {"run_id": run_id, "job": self.submit(run_id, reproduce)}
+
+    def start_copy(self, run_id: str, payload: Action | None = None,
+                   document: tuple[str, bytes] | None = None) -> dict:
+        source = self.locate(run_id)
+        manifest = self.manifest(run_id)
+        if self.active_job(run_id):
+            raise RequestError("Wait for the current task to finish.", 409)
+        if manifest.mode == "replay":
+            raise RequestError("Use the original research run to add source material.", 409)
+        if payload and payload.expected_review and payload.expected_review != review_token(manifest):
+            raise RequestError("The run changed; reopen the copy controls.", 409)
+        settings = manifest.settings.model_copy(deep=True)
+        defaults = {"sources": 8, "target_sources": 3, "fetch_requests": 8, "candidate_pool": 10}
+        for key, value in defaults.items():
+            setattr(settings.limits, key, value)
+        settings.limits.search_requests = max(5, settings.limits.search_requests)
+        settings.limits.max_output_tokens = max(4000, settings.limits.max_output_tokens)
+        if payload:
+            for key, value in (("sources", payload.max_sources), ("target_sources", payload.target_sources),
+                               ("fetch_requests", payload.max_fetch_calls), ("candidate_pool", payload.candidate_pool),
+                               ("model_requests", payload.max_model_calls), ("search_requests", payload.max_search_calls),
+                               ("max_output_tokens", payload.max_output_tokens)):
+                if value is not None:
+                    setattr(settings.limits, key, value)
+
+        def create(pause):
+            with run_lock(source):
+                run = derive_run(self.root, source, settings, document)
+            write_json(run / "dashboard.json", {"guided": True})
+            with self.lock:
+                job = self.active_job(run_id)
+                if job:
+                    job["target_run_id"] = run.name
+            return self.execute(run, pause)
+
+        return {"run_id": run_id, "job": self.submit(run_id, create)}
+
+    def add_document(self, run_id: str, payload: DocumentUpload) -> dict:
+        with self.lock:
+            manifest = self.manifest(run_id)
+            if payload.expected_review != review_token(manifest):
+                raise RequestError("The run changed; select the document again.", 409)
+            if (Path(payload.filename).name != payload.filename or "\\" in payload.filename
+                    or any(ord(char) < 32 for char in payload.filename)
+                    or Path(payload.filename).suffix.lower() not in {".pdf", ".md"}):
+                raise RequestError("Choose a PDF or Markdown filename without directory components.")
+            try:
+                body = base64.b64decode(payload.content_base64, validate=True)
+            except ValueError as exc:
+                raise RequestError("The document encoding is invalid.") from exc
+            if not body or len(body) > min(10_000_000, manifest.settings.limits.download_bytes):
+                raise RequestError("The document is empty or exceeds the 10 MB upload limit.", 413)
+            if payload.options and payload.options.action != "guarded_copy":
+                raise RequestError("Document uploads create a guarded copy.")
+            return self.start_copy(run_id, payload.options, document=(payload.filename, body))
+
+    def artifact_path(self, run: Path, relative: str) -> Path:
+        parts = Path(relative).parts
+        if not parts or Path(relative).is_absolute() or any(part.startswith(".") for part in parts):
+            raise RequestError("Artifact not found.", 404)
+        if relative not in SAFE_ROOT_FILES and parts[0] not in SAFE_FOLDERS:
+            raise RequestError("Artifact not found.", 404)
+        path = within(run, relative)
+        if path.suffix not in {".json", ".md", ".txt"} or not path.is_file():
+            raise RequestError("Artifact not found.", 404)
+        return path
+
+    def artifact(self, run_id: str, relative: str) -> dict:
+        run = self.locate(run_id)
+        path = self.artifact_path(run, relative)
+        size = path.stat().st_size
+        if size > 5_000_000:
+            raise RequestError("Artifact is too large for the browser preview.", 413)
+        raw = path.read_bytes()
+        text = raw.decode("utf-8", errors="replace")
+        limit = 200000
+        result = {"path": relative, "content": text[:limit], "sha256": digest(raw),
+                  "truncated": len(text) > limit, "size": size,
+                  "editable": relative in self.editable(run_id)}
+        if relative == "report.md":
+            presentation = within(run, "factory/report-presentation.json")
+            if presentation.is_file() and presentation.stat().st_size <= 1_000_000:
+                try:
+                    saved = read_json(presentation)
+                except PipelineError:
+                    saved = {}
+                if not isinstance(saved, dict):
+                    saved = {}
+                formatted = saved.get("markdown")
+                # A reading copy can repair whitespace, never rewrite report content.
+                if (saved.get("source_sha256") == result["sha256"]
+                        and isinstance(formatted, str) and len(formatted) <= limit
+                        and "".join(formatted.split()) == "".join(text.split())):
+                    result["presentation"] = {
+                        "content": formatted,
+                        "note": "Line breaks were formatted for reading. The original Markdown is preserved.",
+                    }
+            revision = self.report_revision(run)
+            if revision:
+                result["revision"] = revision
+            result["traceability"] = self.report_traceability(run, text)
+            if result.get("presentation"):
+                result["presentation"]["traceability"] = self.report_traceability(run, formatted)
+        return scrub(result)
+
+    def report_revision(self, run: Path) -> dict | None:
+        """Expose an explicitly authored revision only while its evidence bindings match."""
+        try:
+            path = self.artifact_path(run, "factory/report-revision.json")
+            if path.stat().st_size > 1_000_000:
+                return None
+            metadata = read_json(path)
+            documents = read_record(self.artifact_path(run, "03_read/documents.json"), Documents)
+            inputs = (*REVISION_INPUTS, *(f"03_read/texts/{doc.source.id}.md" for doc in documents.documents))
+            if not isinstance(metadata, dict) or set(metadata.get("input_hashes", {})) != set(inputs):
+                return None
+            for relative in inputs:
+                if digest(self.artifact_path(run, relative).read_bytes()) != metadata["input_hashes"][relative]:
+                    return None
+            revision = self.artifact_path(run, "report.reviewed.md").read_bytes()
+            if len(revision) > 200000 or digest(revision) != metadata.get("revision_sha256"):
+                return None
+            content = revision.decode("utf-8")
+            trace = self.report_traceability(run, content)
+            if trace["issues"] or not trace["items"] or not all(trace["structure"].values()):
+                return None
+            return {"path": "report.reviewed.md", "content": content, "traceability": trace,
+                    "note": "Editorial revision for structure and citations, based on approved evidence. The saved model audit applies to the original draft; this revision has not had a new model review."}
+        except (PipelineError, RequestError, ValidationError, UnicodeError, TypeError):
+            return None
+
+    def report_traceability(self, run: Path, content: str) -> dict:
+        headings = {match.group(1).strip().lower() for match in re.finditer(r"^#{1,6}\s+(.+)$", content, re.M)}
+        structure = {"main_claim": bool(headings & {"main claim", "thesis"}),
+                     "supporting_analysis": bool(headings & {"supporting analysis", "findings"}),
+                     "conclusion": bool(headings & {"conclusion", "conclusions"}),
+                     "references": bool(headings & {"references", "sources cited"})}
+        try:
+            evidence = read_record(self.artifact_path(run, "04_evidence/evidence.json"), EvidenceSet)
+            documents = read_record(self.artifact_path(run, "03_read/documents.json"), Documents)
+            catalog = read_record(self.artifact_path(run, "03_read/sources.json"), SourceInventory)
+        except (PipelineError, RequestError, ValidationError) as exc:
+            return {"structure": structure, "items": [], "sources": [], "issues": [safe_error(exc)]}
+        problems = citation_issues(content, evidence, documents)
+        by_id = {item.id: item for item in evidence.items}
+        manifest = read_record(run / "manifest.json", RunManifest)
+        read_review = next((review for review in reversed(manifest.reviews) if review.stage == "03_read"), None)
+        sources = {source.id: source for source in catalog.sources}
+        segments = {doc.source.id: {segment.id: segment.text for segment in doc.segments}
+                    for doc in documents.documents}
+        items, used = [], {}
+        for evidence_id in dict.fromkeys(CITATION.findall(content)):
+            item = by_id.get(evidence_id)
+            if item is None:
+                items.append({"id": evidence_id, "valid": False, "issues": [f"Unknown evidence {evidence_id}"]})
+                continue
+            source = sources.get(item.source_id)
+            text = segments.get(item.source_id, {}).get(item.segment_id)
+            issues = [issue for issue in problems if issue.startswith(f"{item.id}:")
+                      or issue == f"Duplicate evidence ID: {item.id}"]
+            if source is None:
+                issues.append(f"{item.id}: source is missing from the library")
+            source_path = f"03_read/texts/{item.source_id}.md"
+            try:
+                source_bytes = self.artifact_path(run, source_path).read_bytes()
+                if not read_review or digest(source_bytes) != read_review.after_hashes.get(source_path):
+                    issues.append(f"{item.id}: saved source text differs from its reviewed snapshot")
+                marked = dict(re.findall(r"<!-- segment:(p\d+-b\d+) -->\s*\n(.*?)(?=\n\s*<!-- segment:|\Z)",
+                                         source_bytes.decode("utf-8"), flags=re.S))
+                if item.segment_id not in marked or marked[item.segment_id].strip() != text:
+                    issues.append(f"{item.id}: selected segment differs from saved source text")
+            except (RequestError, PipelineError, UnicodeError):
+                source_path = None
+                issues.append(f"{item.id}: saved source text is unavailable")
+            pdf = source is not None and urlsplit(source.location).path.lower().endswith(".pdf")
+            page = re.match(r"p(\d+)-", item.segment_id)
+            location = (f"PDF page {page[1]} · " if pdf and page else "") + f"normalized segment {item.segment_id}"
+            items.append(item.model_dump() | {
+                "source": source.model_dump() if source else None, "source_path": source_path,
+                "segment_text": text, "location": location, "valid": not issues, "issues": issues,
+            })
+            if source:
+                used.setdefault(source.id, source.model_dump() | {"evidence_ids": []})["evidence_ids"].append(item.id)
+        problems = list(dict.fromkeys([*problems, *(issue for item in items for issue in item["issues"])]))
+        return {"structure": structure, "items": items, "sources": list(used.values()), "issues": problems}
+
+    def editable(self, run_id: str) -> set[str]:
+        manifest = self.manifest(run_id)
+        if manifest.status != "awaiting_review" or self.active_job(run_id):
+            return set()
+        stage = manifest.pending_stage
+        if stage not in STAGES:
+            return set()
+        result = {f"{stage}/{name}" for name in CANONICAL[stage]}
+        if is_legacy(self.locate(run_id)):
+            result.discard("03_read/coverage.json")
+        if stage == "03_read":
+            result |= {str(p.relative_to(self.locate(run_id)))
+                       for p in (self.locate(run_id) / "03_read/texts").glob("*.md")}
+        return result
+
+    def edit(self, run_id: str, payload: EditArtifact) -> dict:
+        run = self.locate(run_id)
+        if payload.path not in self.editable(run_id):
+            raise RequestError("Only the current review handoff can be edited.", 409)
+        with self.lock, run_lock(run):
+            if payload.path not in self.editable(run_id):
+                raise RequestError("The current handoff is busy or no longer editable.", 409)
+            path = self.artifact_path(run, payload.path)
+            if digest(path.read_bytes()) != payload.expected_sha256:
+                raise RequestError("This file changed. Reload it before saving your edit.", 409)
+            manifest = self.manifest(run_id)
+            stage = manifest.pending_stage
+            stage_root = run / stage
+            backup = {str(p.relative_to(run)): p.read_text() for p in stage_root.rglob("*")
+                      if p.is_file() and p.suffix in {".md", ".json"}}
+            try:
+                write_text(path, payload.content)
+                runtime = Runtime(self.root, run)
+                runtime.validate(stage)
+                runtime.render_stage(stage)
+            except Exception:
+                for relative, content in backup.items():
+                    write_text(within(run, relative), content)
+                raise
+        return self.artifact(run_id, payload.path)
+
+    def files(self, run: Path) -> list[dict]:
+        output = []
+        for path in sorted(run.rglob("*")):
+            if len(output) >= 1000:
+                break
+            if not path.is_file():
+                continue
+            relative = str(path.relative_to(run))
+            try:
+                allowed = self.artifact_path(run, relative)
+            except (RequestError, PipelineError):
+                continue
+            stat = allowed.stat()
+            output.append({"path": relative, "size": stat.st_size, "modified": stat.st_mtime})
+        return output
+
+    def model_diagnostic(self, run: Path, manifest: RunManifest) -> dict | None:
+        """Diagnose saved output; never make a model call or expose source text."""
+        if manifest.status != "failed" or not manifest.pending_stage:
+            return None
+        attempts = []
+        latest_response = 0
+        for path in (run / "recordings").glob("*.json"):
+            if path.stat().st_size > 2_000_000:
+                continue
+            record = read_json(path)
+            request = record.get("request", {})
+            if record.get("kind") != "model" or request.get("stage") != manifest.pending_stage:
+                continue
+            if request.get("max_tokens") != manifest.settings.limits.max_output_tokens:
+                continue
+            latest_response = max(latest_response, path.stat().st_mtime)
+            response = record.get("response", {})
+            data = response.get("data", {})
+            if not response.get("ok") or not isinstance(data.get("content"), str):
+                continue
+            try:
+                json.loads(data["content"])
+            except json.JSONDecodeError as exc:
+                usage = data.get("usage") or {}
+                tokens = usage.get("completion_tokens", 0) or 0
+                cap = request.get("max_tokens", 0)
+                reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)
+                attempts.append({"path": str(path.relative_to(run)), "attempt": request.get("attempt"),
+                                 "max_tokens": cap, "completion_tokens": tokens,
+                                 "reasoning_tokens": reasoning, "at_limit": bool(cap and tokens >= cap),
+                                 "parse_error": f"{exc.msg} (line {exc.lineno}, column {exc.colno})",
+                                 "modified": path.stat().st_mtime})
+        if not attempts:
+            return None
+        attempts.sort(key=lambda row: row["modified"], reverse=True)
+        if latest_response > attempts[0]["modified"]:
+            return None  # A newer valid response or provider error supersedes these failures.
+        attempts = attempts[:2]
+        truncated = all(row["at_limit"] for row in attempts)
+        cap = attempts[0]["max_tokens"]
+        if truncated:
+            message = (f"The saved model responses reached their {cap:,}-token output limit before "
+                       "finishing valid JSON. Model-request count and response length are separate limits. "
+                       f"{manifest.usage.model_requests} of "
+                       f"{manifest.settings.limits.model_requests} model requests have been used. "
+                       "Rerun this stage with a larger response allowance and concise evidence.")
+        else:
+            message = "Saved model responses contain invalid JSON. Inspect the attempt details before retrying."
+        return {"kind": "output_token_limit" if truncated else "invalid_json",
+                "message": message, "attempts": attempts}
+
+    def can_reopen_evidence(self, run: Path, manifest: RunManifest) -> bool:
+        """Only a failed saved review can reopen; failed generation needs a retry.
+
+        The branch-channel check follows the locked LangGraph checkpoint format.
+        Opening read-only avoids creating a checkpoint DB for untouched runs.
+        """
+        if (manifest.status != "failed" or manifest.pending_stage != "04_evidence"
+                or manifest.mode == "replay"
+                or "04_evidence/evidence.json" not in manifest.initial_hashes
+                or not (run / "checkpoints.sqlite").is_file()):
+            return False
+        config = {"configurable": {"thread_id": f"{manifest.run_id}:{manifest.generation}"}}
+        checkpoint = within(run, "checkpoints.sqlite")
+        with sqlite3.connect(f"file:{checkpoint}?mode=ro", uri=True) as connection:
+            saved = SqliteSaver(connection).get_tuple(config)
+        if not saved:
+            return False
+        channels = saved.checkpoint["channel_values"]
+        return (channels.get("pending_stage") == "04_evidence"
+                and "branch:to:review_04_evidence" in channels)
+
+    def reopen_evidence(self, run: Path, expected_review: str) -> None:
+        with run_lock(run):
+            manifest = read_record(run / "manifest.json", RunManifest)
+            if expected_review != review_token(manifest):
+                raise RequestError("The review gate changed before recovery. Reload and inspect it again.", 409)
+            if not self.can_reopen_evidence(run, manifest):
+                raise RequestError("Only a failed Evidence review with a saved checkpoint can reopen.", 409)
+            runtime = Runtime(self.root, run)
+            runtime.check_upstream("04_evidence")
+            artifact = (run / "04_evidence/evidence.json").read_bytes()
+            incident = run / f"factory/review-recovery/{manifest.generation}-{manifest.round}-{digest(artifact)[:12]}"
+            incident.mkdir(parents=True, exist_ok=True)
+            if not (incident / "incident.json").exists():
+                (incident / "evidence.json").write_bytes(artifact)
+                write_json(incident / "incident.json", {
+                    "recorded_at": timestamp(), "error": manifest.error,
+                    "evidence_sha256": digest(artifact), "usage": manifest.usage.model_dump(),
+                    "note": "Reopened a failed saved Evidence review for explicit edits; no generation, approval, or external call.",
+                })
+            manifest.status, manifest.error = "awaiting_review", None
+            write_json(run / "manifest.json", manifest)
+
+    def evidence_validation(self, run: Path) -> dict | None:
+        if not (run / "04_evidence/evidence.json").is_file():
+            return None
+        try:
+            evidence = read_record(self.artifact_path(run, "04_evidence/evidence.json"), EvidenceSet)
+            docs = read_record(self.artifact_path(run, "03_read/documents.json"), Documents)
+        except (PipelineError, ValidationError, RequestError) as exc:
+            return {"issues": [safe_error(exc)], "total": 0, "valid": 0, "items": []}
+        issues = evidence_issues(evidence, docs)
+        sources = {doc.source.id: {segment.id: segment.text for segment in doc.segments}
+                   for doc in docs.documents}
+        items = []
+        for item in evidence.items:
+            item_issues = [issue for issue in issues if issue.startswith(f"{item.id}:")
+                           or issue == f"Duplicate evidence ID: {item.id}"]
+            items.append({"id": item.id, "valid": not item_issues, "issues": item_issues,
+                          "source_id": item.source_id, "segment_id": item.segment_id,
+                          "segment_text": sources.get(item.source_id, {}).get(item.segment_id),
+                          "source_path": f"03_read/texts/{item.source_id}.md"})
+        return {"issues": issues, "total": len(items),
+                "valid": sum(item["valid"] for item in items), "items": items}
+
+    def reviewed_evidence(self, run: Path, manifest: RunManifest) -> dict | None:
+        if manifest.pending_stage != "04_evidence" or manifest.mode == "replay":
+            return None
+        review = next((item for item in reversed(manifest.reviews) if item.stage == "04_evidence"), None)
+        if not review:
+            return None
+        path = f"{review.snapshot}/04_evidence/evidence.json"
+        try:
+            saved = self.artifact_path(run, path).read_bytes()
+            if digest(saved) != review.after_hashes.get("04_evidence/evidence.json"):
+                raise PipelineError("The approved Evidence snapshot failed its integrity check.")
+            approved = EvidenceSet.model_validate_json(saved)
+            candidate_bytes = self.artifact_path(run, "04_evidence/evidence.json").read_bytes()
+            candidate = EvidenceSet.model_validate_json(candidate_bytes)
+            docs = read_record(self.artifact_path(run, "03_read/documents.json"), Documents)
+            issues = evidence_issues(approved, docs)
+            current_items = {canonical(item.model_dump(exclude={"id"})) for item in candidate.items}
+            retained = sum(canonical(item.model_dump(exclude={"id"})) in current_items for item in approved.items)
+            return {"path": path, "round": review.round, "generation": review.generation,
+                    "count": len(approved.items), "retained": retained, "issues": issues,
+                    "current_sha256": digest(candidate_bytes), "approved_sha256": digest(saved),
+                    "can_restore": manifest.status == "awaiting_review" and not issues}
+        except (PipelineError, ValidationError, RequestError) as exc:
+            return {"path": path, "count": 0, "retained": 0, "issues": [safe_error(exc)],
+                    "can_restore": False}
+
+    def restore_evidence(self, run: Path, expected_review: str, expected_evidence: str) -> None:
+        """Restore reviewed records explicitly; preserve new candidates and source text."""
+        with run_lock(run):
+            manifest = read_record(run / "manifest.json", RunManifest)
+            if expected_review != review_token(manifest):
+                raise PipelineError("The review gate changed before restoration. Reload and inspect it.")
+            prior = self.reviewed_evidence(run, manifest)
+            if not prior or not prior["can_restore"]:
+                raise PipelineError("Approved Evidence cannot be restored against the current source segments.")
+            if expected_evidence != prior["current_sha256"]:
+                raise PipelineError("Candidate Evidence changed. Inspect it before restoring approved records.")
+            runtime = Runtime(self.root, run)
+            runtime.check_upstream("04_evidence")
+            path = self.artifact_path(run, "04_evidence/evidence.json")
+            before = path.read_bytes()
+            candidate = EvidenceSet.model_validate_json(before)
+            approved = read_record(self.artifact_path(run, prior["path"]), EvidenceSet)
+            restored = EvidenceSet(
+                items=approved.items, followup_queries=candidate.followup_queries,
+                gaps=list(dict.fromkeys([*approved.gaps, *candidate.gaps,
+                     "Any additional findings from this pass require review before inclusion in the restored evidence set."])),
+            )
+            archive = run / f"factory/evidence-restores/{manifest.generation}-{manifest.round}-{secrets.token_hex(6)}"
+            archive.mkdir(parents=True)
+            (archive / "candidate-before.json").write_bytes(before)
+            view = run / "04_evidence/evidence.md"
+            old_view = view.read_bytes() if view.exists() else None
+            try:
+                write_json(path, restored)
+                runtime.validate("04_evidence")
+                runtime.render_stage("04_evidence")
+            except Exception:
+                path.write_bytes(before)
+                if old_view is not None:
+                    view.write_bytes(old_view)
+                raise
+            write_json(archive / "restoration.json", {
+                "recorded_at": timestamp(), "approved_snapshot": prior["path"],
+                "approved_sha256": prior["approved_sha256"],
+                "candidate_before_sha256": digest(before), "restored_sha256": digest(path.read_bytes()),
+                "restored_items": len(restored.items), "usage": manifest.usage.model_dump(),
+                "note": "Explicit restoration for review; new candidate output archived, new sources retained, no external calls or approval.",
+            })
+
+    def detail(self, run_id: str) -> dict:
+        run = self.locate(run_id)
+        manifest = self.manifest(run_id)
+        guarded = not is_legacy(run)
+        files = self.files(run)
+        paths = {file["path"] for file in files}
+        stages = []
+        for stage, (label, caption, description, kind) in zip(STAGES, META, strict=True):
+            canonical_paths = [f"{stage}/{name}" for name in CANONICAL[stage]
+                               if guarded or name != "coverage.json"]
+            review = next((r for r in reversed(manifest.reviews) if r.stage == stage), None)
+            has_output = all(path in paths for path in canonical_paths)
+            status = "queued"
+            if has_output and review:
+                status = "complete"
+            if manifest.pending_stage == stage:
+                status = {"awaiting_review": "review", "failed": "failed", "running": "running"}.get(
+                    manifest.status, status
+                )
+            elif has_output and not review:
+                status = "ready"
+            if manifest.status == "complete" and has_output:
+                status = "complete"
+            stage_files = [file for file in files if file["path"].startswith(stage + "/")]
+            edited = bool(review and review.before_hashes != review.after_hashes)
+            if manifest.pending_stage == stage:
+                edited = any((run / relative).exists() and digest((run / relative).read_bytes()) != hash_
+                             for relative, hash_ in manifest.initial_hashes.items())
+            stages.append({"id": stage, "label": label, "caption": caption, "description": description,
+                           "kind": kind, "status": status, "edited": edited,
+                           "files": stage_files, "handoffs": canonical_paths})
+        brief = read_json(run / "brief.json")
+        summary = {}
+        for name, relative in {"plan": "01_scope/plan.json", "sources": "03_read/sources.json",
+                               "inventory": "02_discover/sources.json", "evidence": "04_evidence/evidence.json",
+                               "audit": "06_verify/audit.json", "coverage": "03_read/coverage.json"}.items():
+            if relative in paths:
+                try:
+                    summary[name] = read_json(run / relative)
+                except PipelineError:
+                    summary[name] = {"preview_error": "This handoff needs valid JSON."}
+        with self.lock:
+            relevant_jobs = [self.public_job(job) for job in self.jobs.values()
+                             if run_id in {job["run_id"], job["target_run_id"]}]
+        planned = summary.get("plan", {}).get("queries", [])
+        inventory = summary.get("inventory", {})
+        executed = inventory.get("queries", [])
+        search_info = {
+            "used": manifest.usage.search_requests, "limit": manifest.settings.limits.search_requests,
+            "planned_queries": planned, "executed_queries": executed,
+            "omitted_queries": [query for query in planned if query not in executed],
+            "saved_limit_warning": any("Search request limit" in note for note in inventory.get("notes", [])),
+        }
+        catalog = summary.get("sources", summary.get("inventory", {}))
+        sources = catalog.get("sources", [])
+        usable_ids = set()
+        documents = run / "03_read/documents.json"
+        if documents.exists():
+            usable_ids = {doc["source"]["id"] for doc in read_json(documents).get("documents", []) if doc["segments"]}
+        target = manifest.settings.limits.target_sources
+        if not guarded:
+            target = min(3, manifest.settings.limits.sources)
+            if manifest.fixture in {"architecture", "urban-trees"}:
+                target = min(target, len(read_json(self.root / f"fixtures/{manifest.fixture}.json")["sources"]))
+        counts = {"selected": len(sources), "usable": len(usable_ids), "target": target,
+                  "unavailable": sum(s.get("status") in {"failed", "unavailable", "temporary_error", "unsupported"} for s in sources),
+                  "access_denied": sum(s.get("http_status") == 403 or "HTTP 403" in s.get("note", "") for s in sources),
+                  "reserves": len(catalog.get("candidates", []))}
+        limits = manifest.settings.limits
+        can_recover = (guarded and manifest.status == "awaiting_review" and manifest.pending_stage == "03_read"
+                       and manifest.acquisition_round < limits.acquisition_rounds
+                       and manifest.usage.fetch_requests < limits.fetch_requests
+                       and len(sources) < limits.sources
+                       and (counts["reserves"] > 0 or manifest.usage.search_requests < limits.search_requests))
+        result = {"run_id": run_id, "question": summary.get("plan", {}).get("question", brief["question"]),
+                  "brief": brief, "manifest": manifest.model_dump(), "stages": stages, "files": files,
+                  "summary": summary, "jobs": relevant_jobs, "guided": self.preferences(run).get("guided", True),
+                  "editable": sorted(self.editable(run_id)), "report_available": "report.md" in paths,
+                  "review_token": review_token(manifest),
+                  "diagnostic": self.model_diagnostic(run, manifest), "search_budget": search_info,
+                  "evidence_validation": self.evidence_validation(run),
+                  "can_reopen_evidence": self.can_reopen_evidence(run, manifest),
+                  "reviewed_evidence": self.reviewed_evidence(run, manifest),
+                  "guardrails": guarded, "source_counts": counts, "can_find_more": bool(can_recover)}
+        result["revision"] = digest(canonical(result))
+        return scrub(result)
+
+    def state(self) -> dict:
+        runs = []
+        for path in (self.root / "runs").glob("*/manifest.json"):
+            try:
+                manifest = read_record(path, RunManifest)
+                brief = read_json(path.parent / "brief.json")
+                job = self.active_job(path.parent.name)
+                runs.append({"run_id": path.parent.name, "question": brief.get("question", "Untitled"),
+                             "mode": manifest.mode, "status": manifest.status,
+                             "stage": manifest.pending_stage, "started_at": manifest.started_at,
+                             "modified": path.stat().st_mtime, "busy": bool(job),
+                             "job_status": job["status"] if job else None})
+            except (PipelineError, OSError):
+                continue
+        runs.sort(key=lambda item: item["modified"], reverse=True)
+        result = {"runs": runs, "credentials": {
+            "hugging_face": bool(os.environ.get("HF_TOKEN")),
+            "serpapi": bool(os.environ.get("SERPAPI_API_KEY")),
+        }, "profile": {"model": os.environ.get("HF_MODEL_ID", "Qwen/Qwen3-32B:deepinfra"),
+                       "provider": os.environ.get("HF_PROVIDER", "auto")}}
+        result["revision"] = digest(canonical(result))
+        return scrub(result)
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, dashboard: Dashboard):
+        self.dashboard = dashboard
+        super().__init__(address, Handler)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ResearchDashboard/1.0"
+
+    def log_message(self, format, *args):
+        # Requests may contain private artifact names; avoid request/body/header logs.
+        pass
+
+    def send_bytes(self, status: int, body: bytes, content_type="application/json; charset=utf-8"):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'; object-src 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, status: int, value):
+        self.send_bytes(status, json.dumps(scrub(value), ensure_ascii=False).encode())
+
+    def guard(self, *, api=False, mutation=False):
+        port = self.server.server_address[1]
+        host = self.headers.get("Host", "")
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if host not in allowed:
+            raise RequestError("This dashboard only accepts local hostnames.", 403)
+        origin = self.headers.get("Origin")
+        if origin and origin not in {f"http://{name}" for name in allowed}:
+            raise RequestError("Cross-origin access is not allowed.", 403)
+        if mutation and origin != f"http://{host}":
+            raise RequestError("A same-origin browser request is required.", 403)
+        if api and not hmac.compare_digest(self.headers.get("X-Dashboard-Token", ""), self.server.dashboard.token):
+            raise RequestError("Reload the dashboard to refresh its local session.", 403)
+
+    def do_GET(self):
+        try:
+            self.guard()
+            parsed = urlsplit(self.path)
+            path = unquote(parsed.path)
+            if path in {"/", "/app.js", "/styles.css"}:
+                filename = {"/": "index.html", "/app.js": "app.js", "/styles.css": "styles.css"}[path]
+                body = (STATIC / filename).read_text()
+                if path == "/":
+                    body = body.replace("__DASHBOARD_TOKEN__", self.server.dashboard.token)
+                content_type = {"/": "text/html", "/app.js": "text/javascript", "/styles.css": "text/css"}[path]
+                return self.send_bytes(200, body.encode(), content_type + "; charset=utf-8")
+            self.guard(api=True)
+            app = self.server.dashboard
+            if path == "/api/state":
+                return self.json(200, app.state())
+            if match := re.fullmatch(r"/api/jobs/([a-f0-9]+)", path):
+                return self.json(200, app.get_job(match[1]))
+            if match := re.fullmatch(r"/api/runs/([^/]+)", path):
+                return self.json(200, app.detail(match[1]))
+            if match := re.fullmatch(r"/api/runs/([^/]+)/artifact", path):
+                relative = parse_qs(parsed.query).get("path", [""])[0]
+                return self.json(200, app.artifact(match[1], relative))
+            raise RequestError("Not found.", 404)
+        except Exception as exc:
+            self.error(exc)
+
+    def do_POST(self):
+        try:
+            self.guard(api=True, mutation=True)
+            path = unquote(urlsplit(self.path).path)
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                raise RequestError("Send a JSON request.", 415)
+            length = int(self.headers.get("Content-Length", "0"))
+            body_limit = 14_100_000 if re.fullmatch(r"/api/runs/[^/]+/documents", path) else 256000
+            if length <= 0 or length > body_limit:
+                raise RequestError("Request body is missing or too large.", 413)
+            try:
+                data = json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeError) as exc:
+                raise RequestError("Invalid JSON.") from exc
+            path = unquote(urlsplit(self.path).path)
+            app = self.server.dashboard
+            if path == "/api/runs":
+                return self.json(202, app.start(NewRun.model_validate(data)))
+            if match := re.fullmatch(r"/api/runs/([^/]+)/actions", path):
+                return self.json(202, app.act(match[1], Action.model_validate(data)))
+            if match := re.fullmatch(r"/api/runs/([^/]+)/artifact", path):
+                return self.json(200, app.edit(match[1], EditArtifact.model_validate(data)))
+            if match := re.fullmatch(r"/api/runs/([^/]+)/documents", path):
+                return self.json(202, app.add_document(match[1], DocumentUpload.model_validate(data)))
+            raise RequestError("Not found.", 404)
+        except Exception as exc:
+            self.error(exc)
+
+    def error(self, exc: Exception):
+        if isinstance(exc, RequestError):
+            return self.json(exc.status, {"error": str(exc)})
+        if isinstance(exc, ValidationError):
+            detail = "; ".join(error["msg"] for error in exc.errors(include_input=False, include_url=False))
+            return self.json(422, {"error": detail})
+        if isinstance(exc, PipelineError):
+            return self.json(422, {"error": safe_error(exc)})
+        if isinstance(exc, (OSError, ValueError)):
+            return self.json(400, {"error": "The requested file or data could not be read."})
+        self.json(500, {"error": "The local dashboard could not complete this request."})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--workspace", type=Path, default=ROOT)
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("Use a port from 1 to 65535.")
+    root = args.workspace.resolve()
+    if not (root / "IDENTITY.md").exists():
+        parser.error("The workspace needs IDENTITY.md and the pipeline stage contracts.")
+    app = Dashboard(root)
+    try:
+        server = DashboardServer(("127.0.0.1", args.port), app)
+    except OSError as exc:
+        app.close()
+        parser.error(f"Could not start the local server on port {args.port}: {exc}")
+    print(f"Research dashboard: http://127.0.0.1:{args.port}", flush=True)
+    print("Keys stay on the local server. Live research sends requests to the configured services.", flush=True)
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        print("Stopping after any active stage returns; no further stages will be approved.", flush=True)
+    finally:
+        server.server_close()
+        app.close()
+
+
+if __name__ == "__main__":
+    main()

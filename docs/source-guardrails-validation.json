@@ -1,0 +1,173 @@
+{
+  "validated_at": "2026-12-01T20:32:18.685278+00:00",
+  "validation_date_local": "2026-12-01",
+  "automated_tests": {
+    "passed": 110,
+    "failed": 0,
+    "optional_warning": "urllib3 optional SOCKS dependency absent; unused by tested workflow"
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "git_diff_whitespace": "passed",
+    "offline_submission": {
+      "validated_at": "2026-12-01T20:31:43.454003+00:00",
+      "implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+      "python": "3.11.8",
+      "commands": [
+        {
+          "command": "python -m pytest",
+          "exit_code": 0
+        },
+        {
+          "command": "python -m ruff check .",
+          "exit_code": 0
+        },
+        {
+          "command": "python -m research_pipeline.cli demo --topic architecture --auto-approve",
+          "exit_code": 0
+        },
+        {
+          "command": "python -m research_pipeline.cli demo --topic urban-trees --auto-approve",
+          "exit_code": 0
+        }
+      ],
+      "examples": [
+        {
+          "topic": "architecture",
+          "run_id": "2026-12-01-859a8a9d0a",
+          "replay_run_id": "2026-12-01-replay-b1eb65d4",
+          "status": "complete",
+          "report_sha256": "1ef2d8beb2e50e643a5c65c300e5ffe6c36e753b66884d98f505ef71de9627c2",
+          "review_gates": 6,
+          "edited_gates": [],
+          "identical_replay": true,
+          "external_requests": 0
+        },
+        {
+          "topic": "urban-trees",
+          "run_id": "2026-12-01-6fa0bb6959",
+          "replay_run_id": "2026-12-01-replay-d81aadc5",
+          "status": "complete",
+          "report_sha256": "15235c6ecfd62c4d2b9721e7f6deb91015f2db094254aca6de0c3e00acce850f",
+          "review_gates": 6,
+          "edited_gates": [],
+          "identical_replay": true,
+          "external_requests": 0
+        }
+      ],
+      "live_validation": "not performed by this offline check"
+    }
+  },
+  "browser_checks": {
+    "guarded_live_copy_reviewed_without_advancing": true,
+    "three_selected_and_seven_reserves_visible": true,
+    "sparse_demo_stopped_before_evidence": true,
+    "blank_limited_coverage_reason_rejected": true,
+    "explicit_reason_recorded_and_read_approved": true,
+    "read_rerun_preserved_history": true,
+    "local_markdown_upload_created_derived_demo": true,
+    "uploaded_text_read_and_coverage_target_met": true,
+    "desktop_and_390px_layout_inspected": true,
+    "temporary_viewport_reset_and_qa_tabs_closed": true,
+    "file_picker_issue": "Detached input found during QA; fixed by retaining picker in document body until change/cancel, then upload succeeded."
+  },
+  "prepared_guarded_run": {
+    "run_id": "2026-12-01-017a49e49f",
+    "original_run": "2026-12-01-64e7c13dc3",
+    "status": "awaiting_review",
+    "pending_stage": "02_discover",
+    "selected": 3,
+    "reserves": 7,
+    "usage": {
+      "model_requests": 0,
+      "search_requests": 0,
+      "fetch_requests": 0,
+      "cache_hits": 3,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "external_requests": 0
+    },
+    "source_unchanged": true,
+    "implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513"
+  },
+  "guarded_live_final": {
+    "run_id": "2026-12-01-017a49e49f",
+    "mode": "live",
+    "status": "awaiting_review",
+    "pending_stage": "02_discover",
+    "generation": 1,
+    "implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+    "derived_from": "2026-12-01-64e7c13dc3",
+    "usage": {
+      "model_requests": 0,
+      "search_requests": 0,
+      "fetch_requests": 0,
+      "cache_hits": 3,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "external_requests": 0
+    },
+    "manifest_sha256": "63b776409dbfed2e56bbccff4dfb579bfd952b362db15ce004429175b66a25b1"
+  },
+  "browser_demo_original": {
+    "run_id": "2026-12-01-62f3183772",
+    "mode": "demo",
+    "status": "awaiting_review",
+    "pending_stage": "03_read",
+    "generation": 2,
+    "implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+    "derived_from": null,
+    "usage": {
+      "model_requests": 2,
+      "search_requests": 2,
+      "fetch_requests": 1,
+      "cache_hits": 1,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "external_requests": 0
+    },
+    "manifest_sha256": "473aec43de1b1df6d144420efca5c61ad95282d6031743117c2909823d40fcf5"
+  },
+  "browser_demo_with_upload": {
+    "run_id": "2026-12-01-698a8b57f6",
+    "mode": "demo",
+    "status": "awaiting_review",
+    "pending_stage": "03_read",
+    "generation": 1,
+    "implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+    "derived_from": "2026-12-01-62f3183772",
+    "usage": {
+      "model_requests": 0,
+      "search_requests": 0,
+      "fetch_requests": 0,
+      "cache_hits": 3,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "external_requests": 0
+    },
+    "manifest_sha256": "8b398eedbd290a907f7926e2ce565497e87aae56b995f7cc96af1a29f80ec807"
+  },
+  "legacy_live_original_final": {
+    "run_id": "2026-12-01-64e7c13dc3",
+    "mode": "live",
+    "status": "awaiting_review",
+    "pending_stage": "03_read",
+    "generation": 2,
+    "implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+    "derived_from": null,
+    "usage": {
+      "model_requests": 1,
+      "search_requests": 3,
+      "fetch_requests": 5,
+      "cache_hits": 1,
+      "prompt_tokens": 604,
+      "completion_tokens": 730,
+      "external_requests": 9
+    },
+    "manifest_sha256": "016902fbb2d28cf1fc887b7924d1391487995c1c53ea678e65ed1726e89b332b"
+  },
+  "new_live_research_requests_during_validation": 0,
+  "live_guarded_download_to_report_validation": "unverified; paused at Discover for user review",
+  "limitations": "Synthetic fixtures and mocked failure tests validate control flow and provenance, not live availability, editorial independence, or model quality."
+}

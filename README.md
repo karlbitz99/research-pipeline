@@ -6,10 +6,27 @@ Context Methodology (ICM) organizes scoped context and editable handoffs.** Hugg
 provides the live model integration, and SerpApi provides web discovery.
 
 **Status - 1 December 2026:** offline workflow, review/resume behavior, and replay are
-verified, with 53 tests passing. Hugging Face returned a schema-valid live Scope plan,
-and an independent SerpApi search returned 10 results. The workflow is paused for Scope
-review; an end-to-end live report has not yet been generated. See
-[live validation evidence](docs/live-validation.json). The included synthetic examples
+verified, with 146 tests passing. Source guardrails now retain reserve candidates, replace
+unreadable sources within bounded budgets, and pause for a coverage decision before Evidence. A local dashboard supports new questions, visible stage
+progress, editable review handoffs, and saved-run inspection. Hugging Face returned live
+Scope and Evidence responses, and SerpApi discovery and public source fetching succeeded.
+The pilot run has completed all six review gates and generated a live report after
+documented assistant corrections. Its model-review warnings and research limitations remain
+visible; this is not an independent evaluation of answer quality. Completed reports open
+as rendered Markdown. **Every new run now generates a structured main claim, cited supporting
+paragraphs, conclusion, references, and evidence trail automatically.** Python assembles
+formatting, quotations, source metadata, and a machine-readable `traceability.json`; the
+model supplies interpretation and cited prose. Existing runs keep their original runtime.
+The current pilot editorial revision remains available alongside its original output.
+See [report structure and traceability](docs/report-quality.md). See the original
+[live validation evidence](docs/live-validation.json) and the
+[Evidence failure investigation](docs/evidence-debug.md) and
+[source guardrail walkthrough](docs/source-guardrails.md). Citation failures now show the
+actual source passage and support reopening saved Evidence for correction; see the
+[quotation review incident](docs/evidence-review.md). A subsequent follow-up exposed
+regeneration of approved records; the dashboard now compares and restores approved Evidence
+while preserving new candidates. New runs also retain approved records automatically during
+follow-up. See the [follow-up investigation](docs/followup-evidence.md). The included synthetic examples
 are not fresh research or evidence of model quality.
 
 ## Assignment coverage
@@ -55,35 +72,69 @@ uv run --no-editable research demo --topic urban-trees --auto-approve
 The fixture adapter supplies known responses instead of contacting a model or search API.
 It can demonstrate file edits and control flow but cannot research a new question.
 
+## Local dashboard
+
+After installing the locked dependencies, start the dashboard from the repository root:
+
+```sh
+uv run --no-editable python dashboard/server.py
+```
+
+Open **http://127.0.0.1:8765**. Choose either clearly labeled offline demo to walk through
+the real graph without credentials. Each stage pauses for review by default.
+
+For arbitrary questions using your configured Hugging Face and SerpApi accounts:
+
+```sh
+uv run --env-file .env --no-editable python dashboard/server.py
+```
+
+Enter a question and audience, set request caps if needed, and select **Start research**.
+The dashboard shows saved runs, stage progress, sources, evidence, audit results, and the
+final report. Open an authoritative handoff to **Edit handoff**, **Validate & save**, then
+**Approve & continue**. Uncheck the review option before starting for automatic progression;
+**Pause after current stage** returns to guided review. Live requests may incur charges.
+
+Keys remain on the local server. This is a single-user loopback application; no hosting
+or additional web framework is required. Files remain under `runs/<run-id>/` and the CLI
+still works with the same checkpoints. See the [dashboard walkthrough](docs/dashboard.md)
+for a mentor demonstration, architecture details, and troubleshooting.
+
 ## How the workflow works
 
 ```mermaid
 flowchart LR
     A[Scope] --> B[Discover]
     B --> C[Read]
-    C --> D[Evidence]
+    C -->|Coverage reviewed| D[Evidence]
+    C -->|At most one source-recovery round| B
     D --> E[Draft]
     E --> F[Verify]
     F --> G[Export report]
     D -->|At most one follow-up round| B
 ```
 
-A review gate follows every stage. The follow-up branch also requires available source
-and search budget. Remaining gaps are reported rather than searched indefinitely.
+A review gate follows every stage. Read tries reserve candidates before pausing. Insufficient
+coverage requires finding replacements, adding a local document, or explicitly accepting
+limited coverage with a reason; zero usable sources block Evidence. One acquisition recovery
+round and one model-guided Evidence follow-up share the same request budgets. Remaining
+gaps stay visible in the report. New report layout and provenance are enforced in Python,
+not left to prompt compliance. Human review still evaluates whether citations support the
+wording. The new schemas have offline and mocked-live coverage; no new paid live smoke run
+was performed for this change.
 
 | Stage | Responsibility | Authoritative handoff |
 | --- | --- | --- |
 | 01 Scope | Turn the question into subquestions and search queries | `plan.json` |
 | 02 Discover | Search, deduplicate, and select candidate sources | `sources.json` |
-| 03 Read | Extract text with page/paragraph identifiers; record omissions | Source catalog and marked Markdown text |
-| 04 Evidence | Connect claims to short exact excerpts; identify gaps and conflicts | `evidence.json` |
-| 05 Draft | Synthesize approved evidence using `[E1]` citation markers | `draft.md` |
+| 03 Read | Extract text with page/paragraph identifiers; record omissions | `sources.json`, `coverage.json`, and marked Markdown text |
+| 04 Evidence | Interpret passage IDs; code copies exact quotations and retains approved records | `evidence.json` |
+| 05 Draft | Structured synthesis; code renders cited sections, references, and source trails | `draft.md` |
 | 06 Verify | Check IDs/excerpts in Python and assess semantic support with the model | `audit.json` |
 
 Fetching, parsing, deduplication, validation, and export are deterministic Python work.
 Live planning, interpretation, drafting, and semantic review use the model. This is a
-mostly structured workflow with one bounded model-guided search loop, not a team of
-autonomous agents.
+mostly structured workflow with bounded source recovery and one model-guided search loop.
 
 ## How LangGraph and ICM fit together
 
@@ -147,7 +198,7 @@ model settings. Then let uv load the file for the command:
 
 ```sh
 uv run --env-file .env --no-editable research doctor
-uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --max-sources 3 --max-search-calls 2 --max-model-calls 8
+uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --target-sources 3 --max-sources 8 --max-fetch-calls 8 --max-search-calls 5 --max-model-calls 8
 ```
 
 Add `--input /path/to/paper.pdf` for a local PDF or Markdown document. The doctor checks
@@ -160,8 +211,11 @@ live Scope response succeeded after prepaid inference credits were added.
 
 `.env` and run data are excluded from Git. The application itself does not load `.env`;
 the `uv run --env-file .env` flag does. Never add real credentials to the repository.
-Default caps are 5 search attempts, 8 selected sources, 16 model attempts, and one follow-up
-round. Request caps are not exact dollar budgets; provider billing remains authoritative.
+New live CLI runs target 3 usable sources, with caps of 10 candidates, 8 distinct processed
+sources, 8 download attempts, 5 search attempts, and 16 model attempts; replies allow 4,000
+output tokens. The dashboard uses 8 model attempts. A retry consumes an attempt, and a
+saved cache hit does not. These are request limits; provider billing remains authoritative.
+See [source recovery and legacy runs](docs/source-guardrails.md) before continuing an old run.
 
 ## Verify the repository
 

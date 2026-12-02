@@ -3,7 +3,7 @@
 | Decision | Reason | Tradeoff |
 | --- | --- | --- |
 | LangGraph plus ICM | Satisfy the framework assignment while making context and handoffs visible | More code than filesystem-only ICM |
-| Local CLI first | Keep learning focused on workflow and evidence | No browser review interface |
+| Local CLI first, then local dashboard | Establish inspectable workflow and evidence before adding a browser interface | Two entry points share the same runtime and checkpoints |
 | Python 3.11 and uv lock | Familiar ecosystem with a repeatable environment | Python minor version intentionally constrained |
 | One role at a time | Make stage behavior easy to inspect | No concurrent agent collaboration |
 | Separate review nodes | Interrupt resume cannot repeat prior generation inside that node | More explicit graph nodes |
@@ -11,7 +11,7 @@
 | SQLite for control state | Persist progress between terminal invocations | Single-user local storage |
 | Public fetcher with pinned addresses | Bound source access and reject private-network redirects | Some websites and nonstandard ports are unsupported |
 | Simple lexical segment selection | Make retrieval mechanics explainable | Relevant passages can be missed |
-| One follow-up round and small caps | Bound cost and prevent endless searching | Gaps can remain unresolved |
+| One acquisition recovery and one Evidence follow-up, sharing small caps | Recover inaccessible sources without endless searching | Recovery can consume the remaining search budget |
 | Scripted synthetic fixtures | Teach and test without keys or claimed live research | Offline runs cannot establish model quality |
 | Strict response replay | Fail visibly when evidence of a prior response is missing | Requires preserving recordings and review snapshots |
 | Obsidian-compatible Markdown | Optional navigable notes with no proprietary storage | Graphify and hosted interfaces remain future work |
@@ -27,6 +27,87 @@ support. The setup profile therefore uses SDK provider `auto` and model
 Saved offline examples retain their original settings and remain reproducible. Catalog
 availability still requires an authenticated structured-response test before verification.
 
+The local dashboard was added on 1 December at the user's request to visualize stage
+progress and ask arbitrary questions. It uses a standard-library loopback server and
+buildless browser interface, keeping keys on the server and the existing runtime unchanged.
+See [dashboard design and walkthrough](dashboard.md).
+
+A live pilot question exposed a second, separate limit: Evidence attempted to emit
+too many records and both JSON responses were cut off at 2,000 output tokens, with only
+3 of 8 model requests used. The dashboard now defaults to 4,000 output tokens, diagnoses
+saved truncations, and offers explicit limit changes on a stage rerun. The Evidence
+contract asks for six concise records with contiguous exact quotations. That fix changed context and dashboard configuration without changing the core runtime.
+The later source guardrails below introduce a new core version while preserving old replay. New dashboard runs use a five-search
+cap, covering three planned initial queries plus two possible follow-ups; prior omission
+notes remain honest records of what was skipped. No model switch was required by this diagnosis.
+
 Future work should follow an observed need: better retrieval, independent semantic review,
-OCR, Graphify export, or a browser interface. Avoid adding them merely to make the project
+OCR, Graphify export, or a hosted interface. Avoid adding them merely to make the project
 look more agentic. First measure where the current workflow fails the research task.
+
+Source guardrails were added after a second pilot run had two HTTP 403 sources and
+one readable blog. A selected-source cap of three left no replacement capacity, and
+"partial" did not distinguish failed extraction from successful context selection.
+The new default targets three usable sources while separately bounding ten candidates,
+eight processed sources, and eight download attempts. All planned queries can contribute
+reserves. Selective transient retries and cached access denials bound repeated work.
+
+Coverage is an explicit JSON handoff, with a review gate before Evidence. Source count,
+exact duplicate removal, and distinct origins are inexpensive checks; they do not measure
+research completeness or independence. Limited continuation requires a reason, while
+zero usable documents cannot proceed. One acquisition recovery round is separate from
+one semantic Evidence follow-up; both share existing search/download limits.
+
+The new schema changes graph routing and source records, so silently resuming old
+checkpoints with it would break provenance and replay. A trusted bundled version-1 runtime
+and contracts preserve known old runs; a hash check prevents selecting arbitrary code.
+A reviewer can create a new guarded copy inheriting validated Scope and saved responses.
+Document addition uses this same explicit derivation instead of rewriting a saved brief.
+This costs additional compatibility code but keeps the learning history reviewable.
+
+A guarded run next exposed citation failures after successful acquisition: a missing word
+in E3 and an unsupported stitched quotation in E6. Source count is insufficient to establish
+valid evidence. Dashboard validation now shows the original source segment, preflights
+approval, and distinguishes failed review from failed generation. An explicit reopen action
+archives a saved failed review and restores editing without repeating inference. Exact
+matching remains strict; unsupported items require removal or further evidence. Core code,
+provider recordings, and source text remain unchanged. See [the incident](evidence-review.md).
+
+The following Evidence pass revealed that a saved approval is not automatically model
+context: the contract declared the plan, current documents, and coverage, and omitted
+prior reviewed Evidence. A fresh full candidate set reintroduced altered quotations and
+broader claims. The dashboard now shows record drift and offers explicit restoration from
+an integrity-checked approval, revalidated against current selected segments. New candidates
+are archived rather than silently replaced without history. Core replay behavior remains
+unchanged. Carrying an approved ledger forward and selecting deterministic passage IDs is
+a separate future schema/runtime change, not claimed by this recovery control. See the
+[follow-up investigation](followup-evidence.md).
+
+The user requested an explicit report argument and stronger source tracing. A report inspector
+now exposes the approved claim, exact quote, original URL, snapshot date, and page/normalized
+segment, with checks against the reviewed full source text. The pilot narrative was
+revised as a separately labeled editorial artifact, bound to its original report and source
+hashes. Keeping it separate preserves original model output and deterministic replay. Draft
+and Verify contracts now require a qualified main claim, supporting paragraphs, conclusion,
+and bibliographic references for future attempts. These are quality expectations and
+mechanical provenance checks, not proof that a claim follows from an excerpt.
+
+## Automatic report contract, 1 December 2026
+
+The user requested the revised report structure and source traceability as defaults for
+all new runs. Schema 3 replaces free-form model Markdown with typed composition fields
+and deterministic rendering. Python builds references and exact evidence trails from saved
+records; it validates structure and paragraph citations before approval and export. The
+model remains responsible for interpretation, synthesis, and advisory semantic review.
+
+Evidence now selects code-generated passage IDs instead of producing quotation strings.
+Follow-up carries the approved ledger forward from a checked snapshot. These changes address
+the two earlier incidents without weakening exact matching or silently correcting meaning.
+Unknown references receive one bounded feedback retry; there is no added normal model call.
+No evidence yields an explicit unanswered report, without fabricated citations.
+
+The previous schema-2 implementation and workspace contracts are bundled byte-for-byte
+with a trusted hash, alongside schema 1. Existing checkpoints/replays retain their original
+behavior. An explicit new copy uses schema 3; rerunning an old run keeps the old generator.
+These are engineering additions to the ICM adaptation. They do not guarantee source quality,
+semantic support, exhaustive research, or agreement between independent sources.

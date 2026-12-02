@@ -1,0 +1,76 @@
+{
+  "validated_at": "2026-12-01T21:07:12.398086+00:00",
+  "automated_tests": {
+    "passed": 119,
+    "failed": 0
+  },
+  "checks": {
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "git_diff_whitespace": "passed"
+  },
+  "live_recovery": {
+    "recorded_at": "2026-12-01T21:07:12.398086+00:00",
+    "actor": "assistant",
+    "run_id": "2026-12-01-017a49e49f",
+    "round": 1,
+    "kind": "follow-up candidate review and approved-record restoration",
+    "diagnosis": {
+      "candidate_items": 5,
+      "invalid_candidate_quotes": 4,
+      "previous_approved_items": 5,
+      "previous_records_retained_unchanged_by_model": 0,
+      "prior_approved_evidence_in_model_inputs": false,
+      "model_calls_used": 2,
+      "model_call_cap": 8
+    },
+    "candidate_archive": "factory/evidence-restores/1-1-98678c96313d/candidate-before.json",
+    "approved_snapshot": "reviews/1-0-04_evidence/04_evidence/evidence.json",
+    "changes": [
+      "Restored all five previously approved records byte-equivalently as parsed structured items.",
+      "Added E6 from selected Brookings PDF segment p12-b3 using exact contiguous text and an attributed institutional-context claim.",
+      "Retained open patent/research questions and made the exhausted follow-up allowance explicit."
+    ],
+    "before_sha256": "8f699189a95ff3e1dc94f1b465cd0c750e6539e8537261a7e68948c5fd4c2960",
+    "after_sha256": "156a77ea87f575166de206e0e1f37dca7d950ab3d9cd4effceaa7f6e4cf828d7",
+    "citation_issues": [],
+    "status": "awaiting_review",
+    "pending_stage": "04_evidence",
+    "previous_five_items_unchanged": true,
+    "source_text_unchanged": true,
+    "provider_recordings_unchanged": true,
+    "prior_approvals_unchanged": true,
+    "usage_before": {
+      "model_requests": 2,
+      "search_requests": 2,
+      "fetch_requests": 3,
+      "cache_hits": 5,
+      "prompt_tokens": 11045,
+      "completion_tokens": 4865,
+      "external_requests": 7
+    },
+    "usage_after": {
+      "model_requests": 2,
+      "search_requests": 2,
+      "fetch_requests": 3,
+      "cache_hits": 5,
+      "prompt_tokens": 11045,
+      "completion_tokens": 4865,
+      "external_requests": 7
+    },
+    "additional_external_requests": 0,
+    "limitations": "Assistant-corrected evidence awaits independent user review. Exact quotations do not establish semantic support, invention priority, or historical truth. Full follow-up generation still uses the existing core behavior; the dashboard provides explicit comparison and restoration."
+  },
+  "browser_checks": {
+    "prior_record_drift_visible": true,
+    "restore_modal_explains_replacement_and_no_calls": true,
+    "approved_records_restored": true,
+    "new_pdf_finding_added_with_exact_quote": true,
+    "six_of_six_validation_visible": true,
+    "followup_exhaustion_and_draft_routing_visible": true,
+    "live_evidence_not_approved": true
+  },
+  "core_implementation_sha256": "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513",
+  "core_runtime_changed": false,
+  "fresh_model_behavior_evaluation": "not performed; no additional API calls during investigation"
+}
