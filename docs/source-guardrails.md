@@ -41,11 +41,14 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
    order breaks ties. Likely copies of one work are fallbacks behind their original. Review the
    candidates yourself: these signals do not establish quality. In a follow-up, new finds are
    ranked by the query that found them and come before old reserves.
-3. Read tries selected candidates and then reserves until the coverage baseline is met or
-   a source/download cap is reached. Because it stops there, a selected source late in the
-   list can stay unread. At the Discover gate the dashboard's **Use this source** moves a
-   reserve to the front of the unread sources, and **Move to reserves** moves one to the back. It records failures and replacement history instead
-   of dropping failed sources from the catalog.
+3. Read tries every selected source, then reserves in order until the coverage baseline is met
+   or a source/download cap is reached. At the Discover gate the dashboard's **Use this
+   source** adds a reserve to the selected list as a reviewer pick (`reviewer_pick`), and
+   **Move to reserves** takes one off. Evidence must quote each pick that has usable text, with
+   one more passage allowed for each, and the Draft must cite it. A pick that can't be read is
+   named in the coverage issues instead of being replaced. Runs made before schema 5 stop once
+   coverage is met, so a selected source late in their list can stay unread. Read records
+   failures and replacement history instead of dropping failed sources from the catalog.
 4. Read retains full normalized text with page/paragraph markers. BM25 word ranking chooses
    segments under one budget shared by all sources and records omissions. The dashboard marks
    each segment as sent or left out, and lets you add one at the Read gate. Exact normalized

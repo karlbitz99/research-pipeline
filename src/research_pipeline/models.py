@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 STAGES = ("01_scope", "02_discover", "03_read", "04_evidence", "05_draft", "06_verify")
+SELECTIONS = 6
+MAX_SELECTIONS = 20
 
 
 class Record(BaseModel):
@@ -71,6 +73,8 @@ class Source(Record):
     prose_chars: int = 0
     quality: Literal["ok", "thin"] = "ok"
     pinned_segments: list[str] = Field(default_factory=list)
+    # Set by the reviewer at Discover. Read tries it, Evidence quotes it, and the Draft cites it.
+    reviewer_pick: bool = False
 
 
 class SourceInventory(Record):
@@ -151,6 +155,7 @@ class PassageGroup(Record):
     source_id: str
     title: str
     host: str
+    reviewer_pick: bool = False
     passages: list[tuple[str, str]]
 
 
@@ -166,7 +171,8 @@ class EvidenceSelection(Record):
 
 
 class EvidenceSelections(Record):
-    new_items: list[EvidenceSelection] = Field(max_length=6)
+    # Six, plus one for each source the reviewer picked; Python checks the exact number.
+    new_items: list[EvidenceSelection] = Field(max_length=MAX_SELECTIONS)
     gaps: list[str]
     followup_queries: list[str] = Field(max_length=2)
 

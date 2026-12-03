@@ -32,7 +32,7 @@ LangGraph decides what runs next; ICM (Interpretable Context Methodology) files 
 
 **Stage contracts are executable config.** `context.py` parses the Inputs table in `stages/*/CONTEXT.md`: `reference` rows go into the system prompt, `working` rows go into the untrusted-data user message, and `mechanical` rows are for Python only. A stage that needs a new artifact in its prompt needs a new `working` row, not just engine code. Bundles are frozen in `runs/<id>/factory/<generation>/` on first attempt, so contract edits affect only stages not yet attempted or a `rerun`. Over-limit context raises an error; it is never truncated.
 
-**Models interpret; Python owns provenance.** In Evidence, the model picks passage IDs (`EvidenceSelections`) and `reporting.py` copies the exact quotes and assigns evidence IDs. In Draft, it returns `ReportComposition` fields and Python renders the Markdown, references, and source trail. Prior approved evidence is carried forward unchanged during follow-up. Exact-excerpt checks in `validation.py` are deliberately strict; don't loosen them to get a run through.
+**Models interpret; Python owns provenance.** In Evidence, the model picks passage IDs (`EvidenceSelections`) and `reporting.py` copies the exact quotes and assigns evidence IDs. Sources marked `reviewer_pick` at Discover are always read, and the Evidence and Draft validators require each to be quoted and cited. In Draft, it returns `ReportComposition` fields and Python renders the Markdown, references, and source trail. Prior approved evidence is carried forward unchanged during follow-up. Exact-excerpt checks in `validation.py` are deliberately strict; don't loosen them to get a run through.
 
 **All external access goes through `Recorder`** (`adapters.py`). Requests are content-addressed by hash in `recordings/`, scrubbed of credentials, and counted against `Limits` before the call is made. Replay has no client at all, so a cache miss is an error. Changing a prompt, schema, or request shape therefore changes cache keys. `FixtureClient` scripts responses for exactly two topics, `architecture` and `urban-trees`; those names are also hardcoded in `engine.py`, `cli.py`, and `dashboard/server.py`.
 
@@ -42,11 +42,11 @@ LangGraph decides what runs next; ICM (Interpretable Context Methodology) files 
 
 `implementation_hash()` covers every top-level `src/research_pipeline/*.py` file. Each run records it, so **any edit to those files, even a comment, means runs created with the previous code can no longer be resumed, rerun, or replayed** ("No trusted runtime is bundled"), unless that version is bundled under `legacy/`.
 
-- `legacy/v1`, `legacy/v2`, and `legacy/v3` are byte-for-byte snapshots pinned by the hashes in `VERSIONS` in `compat.py`; `legacy/workspace_v*` holds their contracts. Never edit, lint-fix, or reformat any of it. Changed Python fails an integrity check; changed contracts are not hash-checked and would silently alter old runs. Watch for `ruff check --fix .`, which includes this directory.
-- The current schema-4 runtime is not bundled. Before editing it once real runs exist, copy the outgoing `src/research_pipeline/*.py` and contracts to `legacy/v4` and `legacy/workspace_v4`, then register the hash in `VERSIONS`.
+- `legacy/v1` through `legacy/v4` are byte-for-byte snapshots pinned by the hashes in `VERSIONS` in `compat.py`; `legacy/workspace_v*` holds their contracts. Never edit, lint-fix, or reformat any of it. Changed Python fails an integrity check; changed contracts are not hash-checked and would silently alter old runs. Watch for `ruff check --fix .`, which includes this directory.
+- The current schema-5 runtime is not bundled. Before editing it once real runs exist, copy the outgoing `src/research_pipeline/*.py` and contracts to `legacy/v5` and `legacy/workspace_v5`, then register the hash in `VERSIONS`.
 - The dashboard and CLI read `stages/` live but use the installed Python. Edit contracts last, then rebuild and restart straight away, and start no live run in between.
 - `research upgrade RUN_ID` is the other route for an old run: it makes a new guarded copy that inherits the approved Scope.
-- `examples/` were recorded with the v1 runtime and replay through it, with a byte-identical report required. `check_submission.py --publish-examples` overwrites them.
+- `examples/` were recorded with the schema-4 runtime and replay through `legacy/v4`, with a byte-identical report required. `check_submission.py --publish-examples` overwrites them.
 
 ## Further reading
 

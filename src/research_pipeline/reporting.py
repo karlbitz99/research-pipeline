@@ -8,6 +8,7 @@ import re
 from urllib.parse import quote, urlsplit
 
 from .models import (
+    SELECTIONS,
     Documents,
     EvidenceItem,
     EvidenceSelections,
@@ -93,7 +94,8 @@ def group_passages(documents: Documents, passages: Passages) -> PassageGroups:
         if items:
             host = urlsplit(source.location).hostname if source.kind == "web" else None
             groups.append(PassageGroup(source_id=source.id, title=source.title,
-                                       host=host or "local document", passages=items))
+                                       host=host or "local document",
+                                       reviewer_pick=source.reviewer_pick, passages=items))
     return PassageGroups(sources=groups)
 
 
@@ -102,12 +104,20 @@ def prompt_chars(source_id: str, segment: Segment) -> int:
     return sum(len(canonical([p.id, p.text])) + 1 for p in segment_passages(source_id, segment))
 
 
-def selection_issues(result: EvidenceSelections, passages: Passages) -> list[str]:
-    known = {p.id for p in passages.passages}
+def selection_issues(result: EvidenceSelections, passages: Passages,
+                     required: list[str] = (), limit: int = SELECTIONS) -> list[str]:
+    by_id = {p.id: p for p in passages.passages}
     ids = [item.passage_id for item in result.new_items]
-    issues = [f"Unknown passage ID: {pid}" for pid in ids if pid not in known]
+    issues = [f"Unknown passage ID: {pid}" for pid in ids if pid not in by_id]
     if len(ids) != len(set(ids)):
         issues.append("Select each passage at most once.")
+    if len(ids) > limit:
+        issues.append(f"Select at most {limit} passages.")
+    chosen = {by_id[pid].source_id for pid in ids if pid in by_id}
+    missing = [source for source in required if source not in chosen]
+    if missing:
+        issues.append("The reviewer picked these sources; select at least one passage from each: "
+                      + ", ".join(missing))
     return issues
 
 
@@ -128,7 +138,8 @@ def resolve_selections(result: EvidenceSelections, passages: Passages,
                        followup_queries=result.followup_queries)
 
 
-def composition_issues(result: ReportComposition, evidence: EvidenceSet) -> list[str]:
+def composition_issues(result: ReportComposition, evidence: EvidenceSet,
+                       required: list[str] = ()) -> list[str]:
     known = {item.id for item in evidence.items}
     issues = []
     paragraphs = [result.main_claim, *result.supporting_paragraphs,
@@ -139,6 +150,11 @@ def composition_issues(result: ReportComposition, evidence: EvidenceSet) -> list
                 issues.append(f"Unknown evidence ID: {eid}")
         if CITATION.search(paragraph.text) or re.search(r"\]\([^)]*\)", paragraph.text):
             issues.append("Return plain prose; put citations only in evidence_ids.")
+    cited = {eid for paragraph in paragraphs for eid in paragraph.evidence_ids}
+    for source in required:
+        ids = [item.id for item in evidence.items if item.source_id == source]
+        if not cited.intersection(ids):
+            issues.append(f"The reviewer picked {source}; cite at least one of {', '.join(ids)}.")
     return list(dict.fromkeys(issues))
 
 

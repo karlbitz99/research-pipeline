@@ -25,6 +25,7 @@ institutional self-reports. Distinguish ongoing research from demonstrated outco
 invention priority. Missing independent confirmation is a limitation, not a disagreement.
 The conclusion synthesizes the answer and its limits without introducing new facts.
 Use only approved evidence and expose remaining gaps; do not fill them with model memory.
+Cite at least one evidence item from each source the reviewer picked; the task names them.
 
 ## Outputs
 

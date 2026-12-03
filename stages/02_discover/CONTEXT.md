@@ -25,7 +25,9 @@ Snippet text is discovery metadata, not evidence. No model call occurs in this s
 
 `02_discover/sources.json` is authoritative. `sources` are selected entries; `candidates`
 are reserve entries. Remove or reorder either list before approval; removed selected
-entries are not silently reintroduced from reserves.
+entries are not silently reintroduced from reserves. Read tries every selected entry. To add
+a reserve as a reviewer pick, move it into `sources` with `reviewer_pick` set to true:
+Evidence must then quote it and the Draft must cite it.
 Local sources must be existing explicit inputs; source IDs remain stable.
 
 ## Verify

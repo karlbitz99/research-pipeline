@@ -61,6 +61,80 @@ const pill = (text, tone = "") => el("span", {class: `pill ${tone}`}, text);
 const toneFor = (status) => ({complete: "teal", awaiting_review: "amber", review: "amber", failed: "red", running: "blue"}[status] || "");
 const modeLabel = (mode) => ({live: "Live research", demo: "Scripted demo", replay: "Saved replay"}[mode] || mode);
 const stageLabel = (id) => stageNames[Number(id?.slice(0, 2)) - 1] || "Research";
+// The Draft writes for this reader. "Someone else…" lets the reviewer describe one.
+const AUDIENCES = ["A curious reader", "A middle school student", "A high school student", "A college student",
+  "A teacher planning a lesson", "A professional in the field", "A researcher or academic",
+  "A policymaker or decision-maker", "A journalist or writer"];
+// The research engine writes its notes for the record. Say the same things in everyday words.
+const sourceTitle = id => sourceOf(id)?.title || "another source";
+const shares = n => `Shares ${n} word${n === "1" ? "" : "s"} with your question`;
+const PLAIN = [
+  [/^(\d+) segments omitted by lexical context selection\.$/, (_, n) => `${n} passages were left out to stay within the model’s length limit.`],
+  [/^Lexical relevance (\d+); education\/government domain heuristic; review quality manually\.$/, (_, n) => `${shares(n)} · a school or government site, which ranks a little higher · check the quality yourself.`],
+  [/^Lexical relevance (\d+); search order used for ties; review quality manually\.$/, (_, n) => `${shares(n)} · ties keep the search engine’s order · check the quality yourself.`],
+  [/^Possible copy of S[0-9a-f]+\. (.*)$/, (_, rest) => `Might be a copy of another result, so it’s kept as a backup. ${plain(rest)}`],
+  [/^New follow-up find; matches (\d+) of (\d+) query words; review quality manually\.$/, (_, n, of) => `Found by a follow-up search · shares ${n} of its ${of} search words · check the quality yourself.`],
+  [/^No extractable text; the file may be empty or require OCR\.$/, () => "No readable text found. It may be a video, a scanned image, or an empty page."],
+  [/^Source returned HTTP (40[13])\.$/, (_, code) => `The site refused automated access (error ${code}).`],
+  [/^Source returned HTTP 404\.$/, () => "The page wasn’t found (error 404)."],
+  [/^Source returned HTTP 429\.$/, () => "The site asked for fewer requests (error 429). It may work later."],
+  [/^Source returned HTTP (5\d\d)\.$/, (_, code) => `The site had a problem of its own (error ${code}).`],
+  [/^Source returned HTTP (\d{3})\.$/, (_, code) => `The site returned error ${code}.`],
+  [/^Unsupported source content type: (.*)\.$/, (_, type) => `This kind of file can’t be read (${type}).`],
+  [/^Source exceeds the download size limit\.$/, () => "The file is bigger than the download size limit."],
+  [/^Source download failed or timed out\.$/, () => "The download failed or took too long."],
+  [/^Source hostname could not be resolved\.$/, () => "The website’s address couldn’t be found."],
+  [/^Source resolves to a non-public network address\.$/, () => "The address points to a private network, so it was skipped for safety."],
+  [/^Encrypted PDFs are unsupported\.$/, () => "The PDF is password-protected."],
+  [/^PDF could not be parsed\.$/, () => "The PDF couldn’t be opened."],
+  [/^PDF exceeds the 500-page extraction limit\.$/, () => "The PDF has more than 500 pages, the most Read will open."],
+  [/^Duplicate normalized content of (S[0-9a-f]+); does not count toward coverage\.$/, (_, id) => `Same text as ${sourceTitle(id)}, so it only counts once.`],
+  [/^Only (\d+) usable sources are available; the target is (\d+)\.$/, (_, n, goal) => `Only ${n} of the ${goal} sources needed have enough readable text.`],
+  [/^Usable sources do not meet the baseline of two distinct source origins\.$/, () => "All the readable sources come from one website. Aim for at least two different sites."],
+  [/^(.*) \(S[0-9a-f]+\) has only ([\d,]+) characters of full sentences, so it does not count\. It may be a banner, login page, or catalogue entry\.$/, (_, title, n) => `${title} has only ${n} characters of full sentences, so it doesn’t count. It may be a cookie banner, login page, or catalogue entry.`],
+  [/^Reviewer pick (.*) \(S[0-9a-f]+\) cannot be used: (.*)$/s, (_, title, why) => `Your pick “${title}” couldn’t be used. ${plain(why)}`],
+  [/^Reviewer pick (.*) \(S[0-9a-f]+\) is not cited in the report\.$/, (_, title) => `Your pick “${title}” isn’t cited in the report.`],
+  [/^It was not downloaded before the download budget ran out\.$/, () => "The download limit was reached before it."],
+  [/^No usable source text exists\. Evidence generation is blocked\.$/, () => "No source has readable text yet, so Evidence can’t start."],
+  [/^Scripted fixture: origin diversity and real research quality are not evaluated\.$/, () => "Demo: the sources are made up, so site variety and research quality aren’t checked."],
+  [/^The download-attempt budget is exhausted; no additional download will be made\.$/, () => "This run has used all its downloads, so no more will be made."],
+  [/^Download-attempt budget exhausted; remaining candidates were not downloaded\.$/, () => "The download limit was reached, so the remaining sources weren’t downloaded."],
+  [/^Some local inputs were omitted by the source limit\.$/, () => "Some of your documents were left out because of the source limit."],
+  [/^Source-count and origin checks are baselines; relevance and evidential support require review\.$/, () => "Source counts and site variety are only a starting point. Whether the sources are relevant and back up the claims is for you to judge."],
+  [/^Limited source coverage explicitly accepted: (.*)$/s, (_, why) => `You went ahead with fewer sources than the goal: ${why}`],
+  [/^Scripted offline fixture with synthetic teaching sources; no fresh research\.$/, () => "Demo with made-up teaching sources. No real research was done."],
+  [/^Unperformed follow-up suggestion: (.*)$/s, (_, query) => `Suggested search that wasn’t run: ${query}`],
+  [/^(S[0-9a-f]{12}): (.*)$/s, (_, id, note) => `${sourceTitle(id)}: ${plain(note)}`],
+];
+// The sections the engine adds to every report, said for a general reader.
+const READER = [
+  [/^Citation checks verify identifiers and exact quotations\. Semantic support remains subject to model and human review\.$/,
+    "The program copied each quote below word for word from its source. Whether a quote backs up its claim was judged by the model and the reviewer; a matching quote doesn’t prove it."],
+  [/(PDF page \d+); normalized segment p\d+-b\d+/, "$1"],
+  [/, normalized segment p\d+-b\d+/, ""],
+  [/^## Pipeline audit$/, "## The model’s review (advice only)"],
+  [/^## Processing limitations$/, "## Notes from the research process"],
+  [/Retrieved: (\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)?)/, (whole, when) => isNaN(new Date(when)) ? whole
+    : `Retrieved ${new Date(when).toLocaleDateString([], {year: "numeric", month: "long", day: "numeric"})}`],
+];
+function plain(text) {
+  for (const [pattern, say] of PLAIN) {
+    const match = text && pattern.exec(text);
+    if (match) return say(...match);
+  }
+  return text;
+}
+const money = value => value >= 0.01 ? `$${value.toFixed(2)}` : value > 0 ? `$${value.toFixed(4)}` : "$0";
+const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
+function usageText(step) {
+  const parts = [];
+  if (step.model_calls) parts.push(plural(step.model_calls, "model call") + (step.retries ? ` (${plural(step.retries, "retry", "retries")})` : ""),
+    `${(step.prompt_tokens + step.completion_tokens).toLocaleString()} tokens`,
+    step.unpriced < step.model_calls && money(step.cost) + (step.unpriced ? "+" : ""));
+  if (step.searches) parts.push(plural(step.searches, "search", "searches"));
+  if (step.downloads) parts.push(plural(step.downloads, "download"));
+  return parts.filter(Boolean).join(" · ");
+}
 const time = (value) => value ? new Date(value).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
 const date = (value) => value ? new Date(value).toLocaleDateString([], {month: "short", day: "numeric"}) : "";
 
@@ -91,9 +165,12 @@ function externalLink(text, value) {
 }
 const hostOf = (value) => { const href = safeHref(value); return href ? new URL(href).hostname.replace(/^www\./, "") : ""; };
 // People recognise a title and a site, not a hash. IDs stay available as secondary text.
-function sourceName(id) {
+function sourceOf(id) {
   const summary = current?.summary || {};
-  const source = [...(summary.sources?.sources || []), ...(summary.inventory?.sources || [])].find(item => item.id === id);
+  return [...(summary.sources?.sources || []), ...(summary.inventory?.sources || [])].find(item => item.id === id);
+}
+function sourceName(id) {
+  const source = sourceOf(id);
   return source ? [source.title, hostOf(source.location)].filter(Boolean).join(" · ") : id;
 }
 function fileLabel(path) {
@@ -324,7 +401,13 @@ function renderComposer() {
     el("div", {}, el("label", {for: "question", class: "question-label"}, "What would you like to understand?"),
       el("textarea", {id: "question", name: "question", placeholder: "For example: How do urban trees affect summer street temperatures?", required: true, minlength: 3, maxlength: 4000, rows: 3})),
     el("div", {class: "form-row"},
-      el("div", {}, el("label", {for: "audience"}, "Who is the report for?"), el("input", {id: "audience", name: "audience", value: "A curious reader", required: true, maxlength: 1000})),
+      el("div", {}, el("label", {for: "audience"}, "Who is the report for?"),
+        el("select", {id: "audience", name: "audience", onchange: event => {
+          const other = $("#audience-other"), custom = !event.target.value;
+          other.hidden = !custom; other.required = custom; if (custom) other.focus();
+        }}, ...AUDIENCES.map(name => el("option", {value: name}, name)), el("option", {value: ""}, "Someone else…")),
+        el("input", {id: "audience-other", name: "audience-other", hidden: true, maxlength: 1000, class: "audience-other",
+          placeholder: "For example: A nurse who is new to research", "aria-label": "Describe who the report is for"})),
       el("div", {}, el("span", {class: "field-label"}, "How should the relay advance?"), el("label", {class: "check-label"},
         el("input", {type: "checkbox", id: "guided", checked: true}), el("span", {}, "Pause for my review at each stage", el("small", {}, "Recommended while learning. Uncheck to advance automatically."))))),
     el("details", {class: "limits"}, el("summary", {}, "Request limits & usage"),
@@ -352,7 +435,7 @@ function renderComposer() {
 }
 async function startLive(event) {
   event.preventDefault(); if (busy) return;
-  const values = {mode: "live", question: $("#question").value, audience: $("#audience").value,
+  const values = {mode: "live", question: $("#question").value, audience: $("#audience").value || $("#audience-other").value.trim(),
     guided: $("#guided").checked, max_model_calls: Number($("#models").value), max_search_calls: Number($("#searches").value), max_sources: Number($("#sources").value), max_output_tokens: Number($("#output-tokens").value), target_sources: Number($("#source-target").value), max_fetch_calls: Number($("#fetches").value), candidate_pool: Number($("#candidates").value)};
   await createRun(values);
 }
@@ -532,14 +615,30 @@ function scoreboard(data) {
       : manifest.mode === "replay" ? [line("Saved responses reused", usage.cache_hits, "No live calls")] : [line("Scripted responses", usage.model_requests, "No paid calls")])));
 }
 function rail(data) {
-  const {manifest} = data, reviews = [...manifest.reviews].reverse();
+  const {manifest} = data, reviews = [...manifest.reviews].reverse(), usage = data.step_usage;
+  const spent = step => step && usageText(step) && el("small", {class: "activity-usage"}, usageText(step));
+  const stepOf = ({generation, round, stage}) => usage?.steps.find(step => step.generation === generation && step.round === round && step.stage === stage);
   const events = reviews.map(review => el("div", {class: "activity-item"},
     el("strong", {}, `${stageLabel(review.stage)} ${review.inherited_from ? "inherited" : "approved"}${reviewChange(review)}`),
-    el("small", {}, `${date(review.approved_at)} · ${time(review.approved_at)}${review.round ? ` · round ${review.round + 1}` : ""}`)));
+    el("small", {}, `${date(review.approved_at)} · ${time(review.approved_at)}${review.round ? ` · round ${review.round + 1}` : ""}`),
+    !review.inherited_from && spent(stepOf(review))));
+  // Work not approved yet: the stage waiting for review, one that stopped, or one a rerun replaced.
+  const steps = usage?.steps || [], latest = steps.at(-1);
+  const open = steps.filter(step => !step.approved && usageText(step)).reverse().map(step => el("div", {class: "activity-item open"},
+    el("strong", {}, `${stageLabel(step.stage)} · ${step !== latest ? (step.generation < manifest.generation ? "replaced by a rerun" : "not approved")
+      : manifest.status === "awaiting_review" ? "ready for your review" : manifest.status === "failed" ? "stopped with an error" : "in progress"}`),
+    spent(step)));
+  events.unshift(...open);
+  const total = usage?.total, searchCost = total?.search_price && total.searches * total.search_price;
+  const spentSoFar = total && el("div", {class: "activity-total"},
+    el("strong", {}, "Used so far"),
+    el("p", {}, usageText({...total, retries: 0, unpriced: total.unpriced}) || "Nothing yet"),
+    el("p", {class: "score-note"}, `Model cost is what Hugging Face reported${total.unpriced ? `; ${plural(total.unpriced, "call")} had no price` : ""}. ${searchCost
+      ? `Searches add about ${money(searchCost)} at ${money(total.search_price)} each.` : "Searches are billed by your SerpApi plan and aren’t included."}`));
   const created = el("div", {class: "activity-item"}, el("strong", {}, "Research created"), el("small", {}, `${date(manifest.started_at)} · ${time(manifest.started_at)}`));
   const fact = (name, ...value) => [el("dt", {}, name), el("dd", {}, ...value)];
   return el("aside", {class: "rail", "aria-label": "Run activity"}, scoreboard(data),
-    el("section", {class: "card", "aria-labelledby": "activity-title"}, el("h2", {id: "activity-title"}, "Review activity"),
+    el("section", {class: "card", "aria-labelledby": "activity-title"}, el("h2", {id: "activity-title"}, "Review activity"), spentSoFar,
       el("div", {}, ...events.slice(0, 5), events.length <= 5 && created),
       events.length > 5 && disclosure("activity", `${events.length - 5} earlier approval${events.length === 6 ? "" : "s"}`, ...events.slice(5), created)),
     el("section", {class: "card"}, disclosure("run-details", "Run details",
@@ -547,7 +646,8 @@ function rail(data) {
         fact("Run ID", el("span", {class: "mono"}, data.run_id)), manifest.derived_from && fact("Copied from", el("span", {class: "mono"}, manifest.derived_from), ". Scope approval inherited; saved responses reused where inputs match."),
         fact("Audience", data.brief.audience), fact("Model", manifest.settings.model, el("br"), `Provider: ${manifest.settings.provider}`),
         fact("Reply length", `${manifest.settings.limits.max_output_tokens.toLocaleString()} output tokens per model reply`),
-        fact("Usage", `${manifest.usage.external_requests} external requests · ${manifest.usage.fetch_requests} downloads`, el("br"), `${manifest.usage.prompt_tokens.toLocaleString()} input and ${manifest.usage.completion_tokens.toLocaleString()} output tokens`),
+        fact("Usage", `${manifest.usage.external_requests} external requests · ${manifest.usage.fetch_requests} downloads`, el("br"), `${manifest.usage.prompt_tokens.toLocaleString()} input and ${manifest.usage.completion_tokens.toLocaleString()} output tokens`,
+          usage && usage.total.unpriced < usage.total.model_calls && [el("br"), `${money(usage.total.cost)} in model calls, as reported by Hugging Face`]),
         fact("Generation", manifest.generation),
         fact("Runtime", [data.guardrails ? "Source guardrails" : "Legacy runtime", manifest.report_format === "structured-v1" && "structured report"].filter(Boolean).join(", ")),
         fact("Return laps", data.guardrails ? "One source-recovery round and one evidence follow-up, within shared limits" : "At most one follow-up discovery round")),
@@ -582,32 +682,40 @@ function renderPanel() {
       if (stageIndex === 2 && current.guardrails && summary.coverage) {
         const coverage = summary.coverage;
         contents.push(el("div", {class: `notice ${coverage.sufficient ? "" : coverage.usable_sources ? "amber" : "red"}`},
-          el("strong", {}, `${coverage.usable_sources} usable sources · target ${coverage.target_sources}`),
-          el("p", {}, `${coverage.distinct_origins ?? coverage.independent_origins} distinct origins · ${current.source_counts.unavailable} unavailable · ${current.source_counts.reserves} reserves. Count and origin checks do not establish relevance or truth.`),
-          ...coverage.issues.map(issue => el("p", {}, issue)),
+          el("strong", {}, `${coverage.usable_sources} usable sources · goal ${coverage.target_sources}`),
+          el("p", {}, `From ${plural(coverage.distinct_origins ?? coverage.independent_origins, "different website")} · ${current.source_counts.unavailable} couldn’t be read · ${plural(current.source_counts.reserves, "reserve")} left. These counts don’t show whether a source is relevant or accurate.`),
+          ...coverage.issues.map(issue => el("p", {}, plain(issue))),
           coverage.decision === "continue_limited" && el("p", {}, `Limited coverage accepted: ${coverage.reason}`)));
       }
       if (inventory.notes?.length) {
         const budget = current.search_budget;
         const notes = inventory.notes.map(note => note.includes("Search request limit") ?
-          `Saved discovery note: some queries were omitted by this run’s search cap. ${budget.omitted_queries.length ? `${budget.omitted_queries.length} of ${budget.planned_queries.length} planned initial queries were skipped. ` : ""}This run has used ${budget.used} of ${budget.limit} allowed search requests. These are local run limits; your SerpApi account quota is separate. Viewing this note makes no new searches. Raise the cap and rerun Discover to revisit omitted queries.` : note);
+          `Saved discovery note: some queries were omitted by this run’s search cap. ${budget.omitted_queries.length ? `${budget.omitted_queries.length} of ${budget.planned_queries.length} planned initial queries were skipped. ` : ""}This run has used ${budget.used} of ${budget.limit} allowed search requests. These are local run limits; your SerpApi account quota is separate. Viewing this note makes no new searches. Raise the cap and rerun Discover to revisit omitted queries.` : plain(note));
         contents.push(el("div", {class: "notice amber"}, ...notes.map(note => el("p", {}, note))));
       }
       // Newer runs do not count these sources, and the coverage issues above name each one.
       if (stageIndex === 2 && current.source_counts.short && current.manifest.schema_version < 4) contents.push(el("div", {class: "notice amber"},
         el("strong", {}, `${current.source_counts.short} of ${current.source_counts.usable} usable sources ${current.source_counts.short === 1 ? "has" : "have"} very little text`),
         el("p", {}, "A cookie banner, login wall, or catalogue page still counts as usable. Check the marked sources below before you approve.")));
-      // Read works down the selected list, then the reserves, and stops once coverage is met, so
-      // order decides what gets read. New choices go to the front of the unread sources.
+      // Newer runs read the whole selected list and use reserves only to fill in. Older ones stop
+      // once coverage is met, so there order decides what gets read. New choices go first.
       const line = new Map(inventory.sources.filter(source => source.status === "discovered").map((source, i) => [source.id, i + 1]));
-      if (stageIndex === 1 && canSwap()) contents.push(el("p", {class: "muted"}, line.size < inventory.sources.length
-        ? "Sources already read stay. Read then tries the new sources in this order, then the reserves, until the follow-up has enough. Use this source puts a reserve ahead of the other new sources; Move to reserves sends one to the back of the line."
-        : `Read goes down this list, then the reserves, and stops once ${current.manifest.settings.limits.target_sources} sources have usable text. Use this source puts a reserve at the top so it’s read first; Move to reserves sends one to the back of the line.`));
+      const target = current.manifest.settings.limits.target_sources;
+      if (stageIndex === 1 && canSwap()) contents.push(el("p", {class: "muted"}, usesPicks()
+        ? (line.size < inventory.sources.length
+          ? "Sources already read stay. Read tries any new source on this list, then the reserves in order until the follow-up has enough. Use this source makes a reserve your pick: it’s read, Evidence must quote it, and the report must cite it."
+          : `Read tries every source on this list, and uses the reserves only to replace one that fails until ${target} sources have usable text. Use this source makes a reserve your pick: it’s read along with the others, Evidence must quote it, and the report must cite it. Move to reserves takes a source off the list.`)
+        : line.size < inventory.sources.length
+          ? "Sources already read stay. Read then tries the new sources in this order, then the reserves, until the follow-up has enough. Use this source puts a reserve ahead of the other new sources; Move to reserves sends one to the back of the line."
+          : `Read goes down this list, then the reserves, and stops once ${target} sources have usable text. Use this source puts a reserve at the top so it’s read first; Move to reserves sends one to the back of the line.`));
       contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
+        source.reviewer_pick && pill("Your pick", "blue"),
         stageIndex === 1 && canSwap() && line.has(source.id) && pill(`Read order ${line.get(source.id)}`),
         stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
         el("h3", {}, source.title), externalLink(source.location, source.location),
-        stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.note),
+        stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.status === "partial" && source.total_segments
+          ? `Evidence gets ${source.selected_segments} of ${source.total_segments} passages from this page: the ones that share the most words with your question. The rest were left out to stay within the model’s length limit.`
+          : plain(source.note)),
         stageIndex === 1 && canSwap() && source.status === "discovered" && button("Move to reserves", () => moveSource(source.id, false), "button small", busy || dirty || inventory.sources.length < 2, `reserve:${source.id}`),
         stageIndex === 2 && extractedText(current.source_text[source.id]),
         stageIndex === 2 && current.files.some(file => file.path === `03_read/texts/${source.id}.md`) && button("Inspect extracted text", () => {
@@ -615,13 +723,13 @@ function renderPanel() {
           if (file) loadArtifact(file.path); else toast("No extracted text is available for this source.");
         }, "button small", false, `text:${source.id}`))));
       if (stageIndex === 2 && inventory.sources.some(source => source.status === "partial")) contents.push(el("p", {class: "muted"},
-        `Word matching chose which segments Evidence sees, and it can miss a passage that uses different words. Open a source's text to see what was left out${canPin() ? " and add it" : ""}.`));
+        `Read chose the passages that share the most words with your question, so it can miss one that says the same thing in other words. Open a source’s text to see what was left out${canPin() ? " and add it" : ""}.`));
       if (stageIndex === 1) {
-        contents.push(el("div", {class: "notice"}, "Search snippets are discovery metadata. Evidence is extracted only after source pages have been read."));
+        contents.push(el("div", {class: "notice"}, "A search preview is the search engine’s short summary. It isn’t evidence: quotes come only from the full page, after Read downloads it."));
         const full = inventory.sources.length >= current.manifest.settings.limits.sources;
-        if (inventory.candidates?.length) contents.push(el("h3", {}, `${inventory.candidates.length} reserve candidates`), el("p", {class: "muted"}, `Read tries these in order when coverage is insufficient, within the download and source caps. Ranking weighs matching words and a small domain preference; it does not judge quality.${canSwap() && full ? ` All ${inventory.sources.length} source slots are in use, so move a selected source to the reserves first.` : ""}`),
+        if (inventory.candidates?.length) contents.push(el("h3", {}, plural(inventory.candidates.length, "reserve")), el("p", {class: "muted"}, `${usesPicks() ? "If a chosen source can’t be read, Read swaps in the next reserve," : "If too few chosen sources can be read, Read tries these next,"} as long as downloads remain. Reserves are ranked by how many words they share with your question, with a small boost for school and government sites. The ranking doesn’t judge quality.${canSwap() && full ? ` All ${inventory.sources.length} source slots are in use, so move a selected source to the reserves first.` : ""}`),
           ...inventory.candidates.map((source, i) => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(`Reserve ${i + 1}`), el("span", {class: "muted mono"}, source.id)),
-            el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, source.rank_reason),
+            el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, plain(source.rank_reason)),
             canSwap() && button("Use this source", () => moveSource(source.id, true), "button small", busy || dirty || full, `use:${source.id}`))));
       }
       if (inventory.replacements?.length) contents.push(el("h3", {}, "Replacement history"), el("ul", {}, inventory.replacements.map(change => el("li", {}, `${change.source_id || "Coverage"} → ${change.replacement_id}: ${change.reason}`))));
@@ -648,38 +756,43 @@ function renderPanel() {
     contents.push(...summary.evidence.items.map(item => {
       const check = validation?.items.find(record => record.id === item.id);
       return el("article", {class: "evidence-card", id: item.id},
-        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
+        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), sourceOf(item.source_id)?.reviewer_pick && pill("Your pick", "blue"), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
         el("div", {class: "claim-pair"},
           el("div", {}, el("span", {class: "part-label"}, "Claim"), el("h3", {}, item.claim), item.explanation && el("p", {}, item.explanation)),
           el("div", {}, el("span", {class: "part-label"}, "Quote from the source"), el("blockquote", {}, item.excerpt),
             el("p", {}, `${sourceName(item.source_id)} `, el("span", {class: "mono"}, `(${item.segment_id})`)),
             check?.segment_text && button("Inspect source text", () => loadArtifact(check.source_path), "button small", false, `inspect:${item.id}`))),
         check?.valid === false && el("div", {class: "notice amber"},
-          el("strong", {}, "Compare with the cited source segment"),
+          el("strong", {}, "Compare with the cited passage"),
           el("p", {}, check.segment_text || "The cited source or segment is missing. Choose an existing source/segment or remove this item."),
           el("p", {}, "Copy an exact contiguous passage only if it supports the claim. Remove unsupported evidence and record the gap; do not change source text to fit a quotation.")));
     }));
-    if (summary.evidence.gaps.length) contents.push(el("h3", {}, "Unanswered questions & limitations"), el("ul", {}, summary.evidence.gaps.map(text => el("li", {}, text))));
+    if (summary.evidence.gaps.length) contents.push(el("h3", {}, "Unanswered questions & limitations"), el("ul", {}, summary.evidence.gaps.map(text => el("li", {}, plain(text)))));
   } else if (stageIndex === 5 && summary.audit?.semantic_review) {
     const audit = summary.audit;
+    if (current.manifest.status === "complete") contents.push(el("div", {class: "notice"},
+      el("strong", {}, "The report is finished"),
+      el("p", {}, "Save a PDF copy to share or print. In the print window, choose Save as PDF."),
+      el("div", {class: "action-row"}, button([icon("file"), "Save as PDF"], saveReportPdf, "button primary small", busy, "save-pdf"),
+        button("Read the report", openReport, "button small"))));
     contents.push(el("div", {class: `notice ${audit.mechanical_issues.length ? "red" : ""}`},
-      el("strong", {}, audit.mechanical_issues.length ? "Citation issues found" : "Mechanical citation checks passed"), el("p", {}, `${audit.citation_count} citation markers · ${audit.evidence_count} evidence records`)),
-      ...audit.mechanical_issues.map(text => el("p", {}, text)), el("h3", {}, "Semantic review · advisory"), el("p", {}, audit.semantic_review.summary),
+      el("strong", {}, audit.mechanical_issues.length ? "Citation problems found" : "Citation checks passed"), el("p", {}, `${plural(audit.citation_count, "citation")} · ${plural(audit.evidence_count, "evidence record")}. This checks that each citation points to a saved quote, not that the quote proves the sentence.`)),
+      ...audit.mechanical_issues.map(text => el("p", {}, text)), el("h3", {}, "The model’s review · advice only"), el("p", {}, audit.semantic_review.summary),
       ...audit.semantic_review.issues.map(issue => el("div", {class: `notice ${issue.severity === "error" ? "red" : "amber"}`}, issue.description)),
-      el("h3", {}, "Limits of this report"), el("ul", {}, audit.limitations.map(text => el("li", {}, text))));
+      el("h3", {}, "Limits of this report"), el("ul", {}, audit.limitations.map(text => el("li", {}, plain(text)))));
   } else if (stageIndex === 4 && stage.files.some(file => file.path.endsWith("draft.md"))) {
     contents.push(el("div", {class: "notice"}, "Select a marker such as [E1] to compare that sentence with its evidence. Verify checks that every marker exists; judging whether the evidence supports the sentence is up to you."),
-      current.draft ? markdown(current.draft.content, {path: "05_draft/draft.md", traceability: current.draft.traceability}) :
+      current.draft ? markdown(current.draft.content, {path: "05_draft/draft.md", traceability: current.draft.traceability, everyday: true}) :
         button("Read the draft", () => loadArtifact("05_draft/draft.md"), "button"));
   }
   if (!contents.length) contents.push(el("div", {class: "empty"}, el("span", {class: "status-spinner"}), el("p", {}, "This stage is preparing its handoff. Saved artifacts will appear as work finishes.")));
-  if (stage.handoffs.some(path => current.files.some(file => file.path === path))) contents.push(el("section", {class: "handoff"}, el("h3", {}, "Authoritative handoff"), el("div", {class: "file-list"}, ...stage.handoffs.filter(path => current.files.some(file => file.path === path)).map(path =>
+  if (stage.handoffs.some(path => current.files.some(file => file.path === path))) contents.push(el("section", {class: "handoff"}, el("h3", {}, "Handoff files"), el("div", {class: "file-list"}, ...stage.handoffs.filter(path => current.files.some(file => file.path === path)).map(path =>
     button([icon(current.editable.includes(path) ? "pencil" : "file"), path.split("/").at(-1) + (current.editable.includes(path) ? " · editable" : "")], () => loadArtifact(path), "file-button", false, `file:${path}`))),
-    el("p", {}, "The next stage reads these files. ICM contract: ", el("code", {}, `stages/${stage.id}/CONTEXT.md`))));
+    el("p", {}, "The next stage reads these files. This stage’s rules (its ICM contract): ", el("code", {}, `stages/${stage.id}/CONTEXT.md`))));
   panel.replaceChildren(...contents);
 }
 function snippet(source) {
-  return source.snippet && el("p", {}, el("span", {class: "muted"}, "Search snippet: "), source.snippet);
+  return source.snippet && el("p", {}, el("span", {class: "muted"}, "Search preview: "), source.snippet);
 }
 function extractedText(text) {
   if (!text?.characters) return null;
@@ -688,6 +801,11 @@ function extractedText(text) {
 }
 // At the Discover gate the reviewer can trade a selected source for a reserve. Read takes the
 // saved lists as they are, and the server checks every save.
+// From schema 5 a reserve the reviewer adds is marked as a pick: Read always tries it, Evidence
+// must quote it and the Draft must cite it. Older runs reject the mark, so they never get it.
+function usesPicks() {
+  return current.manifest.schema_version >= 5;
+}
 function canSwap() {
   const {manifest} = current;
   return current.guardrails && manifest.status === "awaiting_review" && manifest.pending_stage === "02_discover"
@@ -703,12 +821,15 @@ async function moveSource(id, use) {
     const source = inventory[from].find(item => item.id === id);
     if (!source) throw new Error("That source moved. Check the current lists.");
     inventory[from] = inventory[from].filter(item => item.id !== id);
+    const picks = usesPicks();
+    if (picks) source.reviewer_pick = use;
     if (use) { // Ahead of the unread choices, behind anything a follow-up carries over as read.
       const at = inventory.sources.findIndex(item => item.status === "discovered");
       inventory.sources.splice(at < 0 ? inventory.sources.length : at, 0, source);
     } else inventory.candidates.push(source); // Last, so Read tries the other reserves first.
     await api(url, {path, content: JSON.stringify(inventory, null, 2) + "\n", expected_sha256: file.sha256});
-    toast(use ? `“${source.title}” will be read first.` : `“${source.title}” moved to the end of the reserves.`);
+    toast(use ? (picks ? `“${source.title}” is your pick. It will be read with the others, and the report must use it.` : `“${source.title}” will be read first.`)
+      : `“${source.title}” moved to the end of the reserves.`);
     await refresh(true);
   } catch (error) { toast(error.message, true); }
   finally { busy = false; if (current && !editing) renderRun(); }
@@ -718,7 +839,7 @@ function canPin() {
 }
 // A saved segment says whether Evidence sees it. At the Read gate the reviewer can add one.
 function segmentMarker(id, view) {
-  const marker = el("div", {id, class: "source-marker"}, `Normalized segment ${id}`);
+  const marker = el("div", {id, class: "source-marker"}, `Passage ${id}`);
   const sourceId = /^03_read\/texts\/(S[0-9a-f]+)\.md$/.exec(view.path || "")?.[1], text = current?.source_text[sourceId];
   if (!text?.characters) return marker;
   const pinned = text.pinned.includes(id), sent = text.selected.includes(id);
@@ -736,15 +857,15 @@ async function pinSegment(sourceId, id, add) {
     const inventory = JSON.parse(file.content), source = inventory.sources.find(item => item.id === sourceId);
     source.pinned_segments = source.pinned_segments.filter(item => item !== id).concat(add ? [id] : []);
     await api(url, {path, content: JSON.stringify(inventory, null, 2) + "\n", expected_sha256: file.sha256});
-    toast(add ? `Evidence will see ${id}. Another segment may have been left out to make room.` : `${id} is no longer added by you. Ranking decides whether Evidence sees it.`);
+    toast(add ? `Evidence will see ${id}. Another passage may have been left out to make room.` : `${id} is no longer added by you. Ranking decides whether Evidence sees it.`);
     await refresh(true);
   } catch (error) { toast(error.message, true); }
   finally { busy = false; renderRun(); }
 }
 function sourceLabel(source) {
   if (source.http_status === 403 || /HTTP 403/.test(source.note || "")) return "Access denied (403)";
-  if (source.status === "partial") return source.total_segments ? `Downloaded · ${source.selected_segments}/${source.total_segments} segments selected` : "Downloaded · context selected";
-  return ({read: "Downloaded", discovered: "Selected candidate", temporary_error: "Temporary download failure", unsupported: "Unsupported text", unavailable: "Unavailable", failed: "Processing error", duplicate: "Duplicate content"})[source.status] || source.status;
+  if (source.status === "partial") return source.total_segments ? `Downloaded · ${source.selected_segments} of ${source.total_segments} passages used` : "Downloaded · some passages used";
+  return ({read: "Downloaded", discovered: "Chosen to read", temporary_error: "Download failed for now", unsupported: "No readable text", unavailable: "Couldn’t download", failed: "Couldn’t process", duplicate: "Same text as another source"})[source.status] || source.status;
 }
 async function loadArtifact(path, edit = false) {
   if (!navigateAway()) return;
@@ -760,6 +881,32 @@ async function loadArtifact(path, edit = false) {
   } catch (error) { if (ticket === artifactTicket) toast(error.message, true); }
 }
 function openReport() { return loadArtifact("report.md"); }
+// The browser's print window saves the finished report as a PDF, with its links and any
+// language intact. Only the report is printed, in dark ink on white.
+async function saveReportPdf() {
+  const data = current, root = $("#print-root");
+  try {
+    const file = await api(`/api/runs/${encodeURIComponent(data.run_id)}/artifact?path=report.md`);
+    const copy = file.revision || file.presentation || file, audit = data.summary.audit;
+    const printable = copy.content.replace(/ ?\[Saved source text\]\([^)]*\)(?: · \[Evidence record\]\([^)]*\))?\.?/g, "")
+      .replace(/^\[Source library\]\(sources\.md\).*$/m, ""), reviewed = /^## Pipeline audit$/m.test(printable);
+    const verified = [...data.manifest.reviews].reverse().find(review => review.stage === "06_verify")?.approved_at;
+    root.replaceChildren(...[
+      el("p", {class: "print-meta"}, ["Research Relay", data.manifest.mode === "live" ? "Live research" : "Scripted demo with made-up sources",
+        verified && `Verified ${new Date(verified).toLocaleDateString([], {year: "numeric", month: "long", day: "numeric"})}`,
+        `For ${data.brief.audience.replace(/^A /, "a ")}`].filter(Boolean).join(" · ")),
+      markdown(printable, {path: copy.path || "report.md", traceability: null, everyday: true}),
+      audit?.semantic_review && el("section", {class: "print-checks"}, el("h2", {}, "How this report was checked"),
+        el("p", {}, audit.mechanical_issues.length ? `The citation check found ${plural(audit.mechanical_issues.length, "problem")}.`
+          : `Each of the ${plural(audit.citation_count, "citation")} points to a saved quote from its source.`),
+        !reviewed && el("p", {}, `The model’s review, which is advice only: ${audit.semantic_review.summary}`),
+        el("p", {}, "A matching quote shows the words appear in the source. It doesn’t prove the claim, or that the source is right."))].filter(Boolean));
+    const title = document.title;
+    document.title = `${(data.question || "Research report").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 90)} - Research Relay`;
+    window.addEventListener("afterprint", () => { document.title = title; root.replaceChildren(); }, {once: true});
+    window.print();
+  } catch (error) { toast(error.message, true); }
+}
 function readingView() {
   const revised = artifact?.path === "report.md" && artifact.revision && reportVersion === "revised";
   return revised ? {content: artifact.revision.content, raw: artifact.revision.content, path: artifact.revision.path,
@@ -803,7 +950,7 @@ function reportSources(trace) {
   return el("section", {class: "report-sources", "aria-label": "Report source traceability"},
     el("h2", {}, "Trace claims to sources"), el("p", {}, "Select an evidence identifier to see its exact excerpt, interpretation, source, and saved passage. Unread sources are excluded from this cited-source list."),
     ...trace.sources.map(source => el("article", {class: "source-card"}, el("h3", {}, externalLink(source.title, source.location)),
-      el("p", {class: "mono"}, source.id), el("p", {}, source.note || "Source text processed."),
+      el("p", {class: "mono"}, source.id), el("p", {}, plain(source.note) || "Source text processed."),
       el("div", {class: "action-row"}, ...source.evidence_ids.map(id => button(id, () => openCitation(id), "button small"))))));
 }
 function renderArtifact(panel) {
@@ -830,6 +977,7 @@ function renderArtifact(panel) {
     const link = el("a", {href: url, download: name}); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   controls.append(button(artifact.path.endsWith(".md") ? "Download Markdown" : "Download", () => download(view.raw, view.path.split("/").at(-1)), "button small"));
+  if (isReport && current.manifest.status === "complete") controls.append(button("Save as PDF", saveReportPdf, "button small"));
   if (!artifact.revision && artifact.presentation) controls.append(button("Download reading copy", () => download(artifact.presentation.content, "report.reading.md"), "button small"));
   nodes.push(el("div", {class: "artifact-toolbar"}, el("span", {class: "artifact-path mono"}, view.path), controls));
   if (artifact.truncated) nodes.push(el("p", {class: "notice amber"}, "Preview limited to 200,000 characters. Open the full artifact in the run directory."));
@@ -842,7 +990,7 @@ function renderArtifact(panel) {
   } else if (artifact.path.endsWith(".md") && markdownView === "rendered") {
     if (view.note) nodes.push(el("p", {class: "notice"}, view.note));
     if (isReport && view.traceability) nodes.push(reportGuide(view.traceability));
-    nodes.push(markdown(view.content));
+    nodes.push(markdown(view.content, {...view, everyday: isReport}));
     if (isReport && view.traceability) nodes.push(reportSources(view.traceability));
   }
   else nodes.push(el("pre", {class: "artifact-code"}, view.raw));
@@ -1073,11 +1221,11 @@ async function runAction(action, stage, options = {}) {
 }
 // Small, inert Markdown renderer. HTML is displayed as text; images are never fetched.
 function inline(text, view = readingView()) {
-  const container = el("span");
+  const container = el("span"), words = value => document.createTextNode(value.replace(/\\([\\`*_{}[\]<>#!|])/g, "$1"));
   const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\[(E[1-9]\d*)\]/g;
   let previous = 0, match;
   while ((match = regex.exec(text))) {
-    container.append(document.createTextNode(text.slice(previous, match.index)));
+    container.append(words(text.slice(previous, match.index)));
     if (match[1]) {
       const href = safeHref(match[2]);
       if (href) container.append(externalLink(match[1], href));
@@ -1106,10 +1254,13 @@ function inline(text, view = readingView()) {
     } else container.append(el(match[3] ? "strong" : "code", {}, match[3] || match[4]));
     previous = regex.lastIndex;
   }
-  container.append(document.createTextNode(text.slice(previous))); return container;
+  container.append(words(text.slice(previous))); return container;
 }
 function markdown(text, view = readingView()) {
   const root = el("div", {class: "markdown"}), lines = text.split("\n"); let i = 0;
+  // Reports list the engine's notes among their limitations; readers get everyday words.
+  const say = view.everyday ? plain : item => item;
+  if (view.everyday) lines.forEach((line, n) => { lines[n] = READER.reduce((text, [pattern, words]) => text.replace(pattern, words), line); });
   while (i < lines.length) {
     const line = lines[i];
     if (/^<!-- report-provenance:(start|end) -->$/.test(line)) { i++; continue; }
@@ -1124,7 +1275,7 @@ function markdown(text, view = readingView()) {
       table.append(el("thead", {}, el("tr", {}, cells(line).map(cell => el("th", {}, inline(cell.trim(), view)))))); i += 2;
       const body = el("tbody"); while (i < lines.length && /^\|/.test(lines[i])) body.append(el("tr", {}, cells(lines[i++]).map(cell => el("td", {}, inline(cell.trim(), view))))); table.append(body); root.append(table); continue;
     }
-    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) list.append(el("li", {}, inline(lines[i++].replace(/^[-*] |^\d+\. /, ""), view))); root.append(list); continue; }
+    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) list.append(el("li", {}, inline(say(lines[i++].replace(/^[-*] |^\d+\. /, "")), view))); root.append(list); continue; }
     if (line.startsWith("> ")) { root.append(el("blockquote", {}, inline(line.slice(2), view))); i++; continue; }
     if (/^---+$/.test(line)) { root.append(el("hr")); i++; continue; }
     const paragraph = [line]; i++; while (i < lines.length && lines[i].trim() && !/^(#|```|\||> |[-*] |\d+\. )/.test(lines[i])) paragraph.push(lines[i++]);

@@ -22,7 +22,9 @@ Select up to six NEW, useful passages using only their passage_id. Return a clai
 copies the exact passage text and its source/segment IDs, and assigns evidence IDs.
 Never generate or retype quotations. Never use a search snippet as evidence.
 
-Prefer coverage across sources. Distinguish invention in a place from an inventor merely
+Sources marked `reviewer_pick` were chosen by the reviewer. Select at least one passage from
+each, the one that bears most directly on the question; each pick allows one passage more than
+six. Prefer coverage across sources. Distinguish invention in a place from an inventor merely
 born, educated, or employed there. Attribute institutional self-reports and research in
 progress. Prior approved items and their IDs are retained unchanged during follow-up;
 select only additional passages. State gaps instead of implying the small selection is
@@ -37,6 +39,7 @@ remain visible as gaps. A later pass cannot silently rewrite approved records.
 
 ## Verify
 
-Python rejects unknown passage IDs and copies exact quotations. Reviewed edits are still
+Python rejects unknown passage IDs and a selection that skips a reviewer pick, and copies
+exact quotations. Reviewed edits are still
 checked against saved source text. Exact matching does not prove the interpretation:
 inspect claim scope, attribution, inference, and coverage before approval.

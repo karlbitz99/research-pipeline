@@ -21,8 +21,9 @@ occurs in this stage.
 A web source counts as usable only with enough characters in full sentences. Below that its
 `quality` is `thin`: its text stays available to Evidence but does not meet the target.
 
+Try every selected source. Reserves only replace sources that fail, until coverage is met.
 When a source is inaccessible, try a reserve candidate within the distinct-source and
-download-attempt caps. An unavailable source consumes an attempt but does not satisfy
+download-attempt caps. A reviewer pick that cannot be used is named in the coverage issues. An unavailable source consumes an attempt but does not satisfy
 the usable-source target. Do not automatically repeat an unchanged 403 request. Temporary
 failures receive at most one retry; honor Retry-After within a bounded wait. Record failures,
 replacements, content duplicates, and remaining reserves. Retain successful full text.

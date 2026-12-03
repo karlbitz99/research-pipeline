@@ -93,6 +93,17 @@ class FixtureClient:
                         "passage_id": passage, "claim": fact["claim"], "kind": fact["kind"],
                         "explanation": "Scripted teaching interpretation; requires human review.",
                     })
+            # A source the reviewer picked contributes its first passage if no fact used it.
+            owner = {pid: group["source_id"] for group in groups for pid, _ in group["passages"]}
+            used = {owner[item["passage_id"]] for item in items} | {
+                item["source_id"] for item in artifacts["04_evidence/previous_evidence.json"]["items"]}
+            for group in groups:
+                if group["reviewer_pick"] and group["source_id"] not in used:
+                    items.append({
+                        "passage_id": group["passages"][0][0], "kind": "supported",
+                        "claim": "A source the reviewer picked adds this synthetic teaching passage.",
+                        "explanation": "Scripted teaching interpretation; requires human review.",
+                    })
             result = {"new_items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
         elif stage == "05_draft":
             evidence = EvidenceSet.model_validate(artifacts["04_evidence/evidence.json"])

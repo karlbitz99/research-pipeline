@@ -370,6 +370,11 @@ blockquote { margin: 0; padding: var(--space-3) var(--space-4); border-left: 4px
 .activity-item::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ok); }
 .activity-item strong { display: block; font-weight: 600; }
 .activity-item small { color: var(--muted); }
+.activity-item .activity-usage { display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.activity-item.open::before { border-color: var(--warn); border-style: dashed; }
+.activity-total { margin: 0 0 var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
+.activity-total p { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.audience-other { margin-top: var(--space-2); }
 .run-info { display: grid; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); font-size: .8125rem; overflow-wrap: anywhere; }
 .run-info dt { font-weight: 650; }
 .run-info dd { margin: 0; color: var(--muted); }
@@ -511,4 +516,26 @@ dialog .action-row { margin-top: var(--space-6); }
 @media (forced-colors: active) {
   .relay-leg[aria-pressed="true"], .run-item.selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .meter { border: 1px solid CanvasText; } .meter i { background: Highlight; }
+}
+
+/* Save as PDF prints only the finished report, in dark ink on white, whatever the theme. */
+#print-root { display: none; }
+@media print {
+  @page { margin: 18mm 16mm; }
+  html, body { background: #fff !important; }
+  body > :not(#print-root) { display: none !important; }
+  #print-root { display: block; font: 11pt/1.55 Georgia, "Times New Roman", serif; }
+  #print-root * { color: #111 !important; background: transparent !important; box-shadow: none !important; }
+  #print-root :is(h1, h2, h3) { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; break-after: avoid; }
+  #print-root h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 12pt; }
+  #print-root h2 { font-size: 14pt; margin: 18pt 0 6pt; }
+  #print-root h3 { font-size: 12pt; margin: 12pt 0 4pt; }
+  #print-root :is(p, li, blockquote) { orphans: 3; widows: 3; }
+  #print-root blockquote { margin: 6pt 0; padding-left: 10pt; border-left: 2pt solid #999; }
+  #print-root a { text-decoration: underline; }
+  #print-root button { all: unset; font: inherit; }
+  #print-root button::before { content: "["; }
+  #print-root button::after { content: "]"; }
+  #print-root .print-meta { margin: 0 0 14pt; font: 9pt/1.4 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #555 !important; }
+  #print-root .print-checks { margin-top: 18pt; padding-top: 8pt; border-top: 1pt solid #999; font-size: 10pt; }
 }

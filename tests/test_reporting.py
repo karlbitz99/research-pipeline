@@ -4,10 +4,30 @@ import json
 
 import pytest
 
-from research_pipeline.compat import V2_HASH, V3_HASH, freeze_legacy_contracts, legacy_module
+from research_pipeline.compat import (
+    V2_HASH,
+    V3_HASH,
+    V4_HASH,
+    freeze_legacy_contracts,
+    legacy_module,
+)
 from research_pipeline.engine import Runtime, derive_run, replay, rerun
-from research_pipeline.models import Documents, EvidenceSet
-from research_pipeline.reporting import passages_for, report_issues
+from research_pipeline.models import (
+    Documents,
+    EvidenceItem,
+    EvidenceSelection,
+    EvidenceSelections,
+    EvidenceSet,
+    Passage,
+    Passages,
+    ReportComposition,
+)
+from research_pipeline.reporting import (
+    composition_issues,
+    passages_for,
+    report_issues,
+    selection_issues,
+)
 from research_pipeline.storage import PipelineError, read_json, read_record, write_json
 
 
@@ -16,7 +36,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 4 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 5 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -196,9 +216,12 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
     assert old.implementation_hash() == V2_HASH
 
 
-def test_saved_v3_runtime_is_pinned_across_resume_rerun_and_replay(workspace):
-    old = legacy_module("v3")
-    from research_pipeline.legacy.v3.models import ResearchBrief, Settings
+@pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH)])
+def test_saved_runtime_is_pinned_across_resume_rerun_and_replay(workspace, version, schema, expected):
+    import importlib
+    old = legacy_module(version)
+    models = importlib.import_module(f"research_pipeline.legacy.{version}.models")
+    ResearchBrief, Settings = models.ResearchBrief, models.Settings
     fixture = read_json(workspace / "fixtures/architecture.json")
     path = old.make_run(workspace, ResearchBrief(question=fixture["question"]), "demo", Settings(),
                         fixture="architecture")
@@ -207,14 +230,14 @@ def test_saved_v3_runtime_is_pinned_across_resume_rerun_and_replay(workspace):
     contract.write_text(contract.read_text() + "\nA later contract edit.\n")
     Runtime(workspace, path).execute()
     runtime = Runtime(workspace, path)
-    assert runtime.manifest.implementation_sha256 == V3_HASH
+    assert runtime.manifest.implementation_sha256 == expected
     runtime.execute(resume=True, auto_approve=True)
     assert "A later contract edit." not in read_json(path / "factory/1/0-04_evidence.json")["contract"]
     original = (path / "report.md").read_bytes()
     assert (replay(workspace, path).run / "report.md").read_bytes() == original
     assert rerun(workspace, path, "05_draft", auto_approve=True).manifest.generation == 2
-    assert read_json(path / "manifest.json")["schema_version"] == 3
-    assert old.implementation_hash() == V3_HASH
+    assert read_json(path / "manifest.json")["schema_version"] == schema
+    assert old.implementation_hash() == expected
 
 
 def test_empty_evidence_produces_an_explicit_unanswered_report(new_run):
@@ -227,3 +250,31 @@ def test_empty_evidence_produces_an_explicit_unanswered_report(new_run):
     assert read_json(runtime.run / "traceability.json")["citations"] == []
     assert runtime.manifest.usage.model_requests == 3
     assert runtime.manifest.status == "complete"
+
+
+def test_evidence_and_draft_must_use_every_reviewer_pick():
+    passages = Passages(passages=[
+        Passage(id=f"P{n}", source_id=source, segment_id="p1-b1", start=0, end=4, text="text")
+        for n, source in enumerate(["Sa", "Sa", "Sb"], 1)])
+
+    def chosen(*ids):
+        return EvidenceSelections(new_items=[
+            EvidenceSelection(passage_id=pid, claim="A claim.", kind="supported", explanation="")
+            for pid in ids], gaps=[], followup_queries=[])
+
+    assert selection_issues(chosen("P1", "P2"), passages, ["Sa"], 7) == []
+    assert selection_issues(chosen("P1", "P2"), passages, ["Sb"], 7) == [
+        "The reviewer picked these sources; select at least one passage from each: Sb"]
+    assert selection_issues(chosen("P1", "P2", "P3"), passages, ["Sb"], 2) == [
+        "Select at most 2 passages."]
+    evidence = EvidenceSet(gaps=[], items=[
+        EvidenceItem(id=f"E{n}", claim="A claim.", source_id=source, segment_id="p1-b1",
+                     excerpt="text")
+        for n, source in enumerate(["Sa", "Sb", "Sb"], 1)])
+    paragraph = {"text": "Plain prose.", "evidence_ids": ["E1"]}
+    composition = ReportComposition(
+        title="Title", main_claim=paragraph, conclusion=paragraph, disagreements=[],
+        supporting_paragraphs=[paragraph | {"heading": "Point"}], limitations=[])
+    assert composition_issues(composition, evidence, ["Sa"]) == []
+    assert composition_issues(composition, evidence, ["Sb"]) == [
+        "The reviewer picked Sb; cite at least one of E2, E3."]

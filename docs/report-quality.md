@@ -55,7 +55,7 @@ target of deterministic saved-response replay; the editorial revision is a separ
 
 ## Default for every new run
 
-New CLI and dashboard runs use schema 4 and `report_format: structured-v1`, including both
+New CLI and dashboard runs use schema 5 and `report_format: structured-v1`, including both
 offline fixtures and topic-independent live runs. No editorial sidecar or manual Markdown
 repair is required for the default report structure and source trail.
 
@@ -89,7 +89,8 @@ are still four model requests in the normal, single-pass six-stage workflow. Wit
 evidence, code emits an explicit unanswered report with no fabricated citations; this is
 workflow completion, not successful research.
 
-Schema 4 changes how sources and text are chosen, not the report format. See the
+Schema 4 changes how sources and text are chosen, not the report format. Schema 5 makes
+Evidence quote, and the Draft cite, each source the reviewer picked at Discover. See the
 [core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.

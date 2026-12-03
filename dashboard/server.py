@@ -61,12 +61,12 @@ from research_pipeline.validation import CITATION, citation_issues, evidence_iss
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = Path(__file__).resolve().parent / "static"
 META = [
-    ("Scope", "Define the question", "A focused plan, subquestions, and search criteria.", "Model"),
-    ("Discover", "Find relevant sources", "Search candidates, remove duplicates, and select sources.", "Search + code"),
-    ("Read", "Extract source text", "Readable text with page and paragraph identifiers.", "Code"),
-    ("Evidence", "Connect claims to sources", "Exact excerpts, interpretations, disagreements, and gaps.", "Model"),
-    ("Draft", "Build the report", "Synthesize the approved evidence with citation markers.", "Model"),
-    ("Verify", "Check the support", "Mechanical citation checks plus an advisory semantic review.", "Code + model"),
+    ("Scope", "Define the question", "Turn your question into a plan: smaller questions and what to search for.", "Model"),
+    ("Discover", "Find relevant sources", "Search the web, drop duplicates, and choose the sources to read.", "Search + code"),
+    ("Read", "Extract source text", "Download each source and save its readable text.", "Code"),
+    ("Evidence", "Connect claims to sources", "Pick exact quotes, say what each shows, and note what is missing.", "Model"),
+    ("Draft", "Build the report", "Write the report from the approved quotes, citing each one.", "Model"),
+    ("Verify", "Check the support", "Match every citation to its saved quote, then get the model's advice.", "Code + model"),
 ]
 CANONICAL = {
     "01_scope": ["plan.json"], "02_discover": ["sources.json"],
@@ -82,6 +82,12 @@ COVERAGE = "03_read/coverage.json"  # Holds the reviewer's coverage decision, no
 # Removed runs wait here. RUN_ID cannot name it, and listings only look one level down.
 TRASH = ".trash"
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
+# Saved calls start with their kind and end with their request number. Downloads can be
+# megabytes, so only those two ends are read for them.
+RECORDED_KIND = re.compile(rb'"kind":\s*"(model|search|fetch)"')
+RECORDED_COUNT = re.compile(rb'"request_count":\s*(\d+)')
+EXECUTION = re.compile(r"(\d+)-(0[1-6]_[a-z]+)\.execution")
+KIND_STAGE = {"search": "02_discover", "fetch": "03_read"}
 
 
 class RequestError(Exception):
@@ -189,6 +195,7 @@ class Dashboard:
         self.jobs: dict[str, dict] = {}
         self.requests: dict[str, tuple[str, dict]] = {}
         self.stopping = threading.Event()
+        self.recordings: dict[tuple[str, int, int], dict | None] = {}
 
     def close(self):
         self.stopping.set()
@@ -683,6 +690,87 @@ class Dashboard:
             output.append({"path": relative, "size": stat.st_size, "modified": stat.st_mtime})
         return output
 
+    def recorded_call(self, path: Path) -> dict | None:
+        """What one saved call cost. Saved calls never change, so each is read once."""
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        if key in self.recordings:
+            return self.recordings[key]
+        call = None
+        with path.open("rb") as stream:
+            kind = RECORDED_KIND.search(stream.read(64))
+            if kind and kind[1] == b"model":
+                stream.seek(0)
+                record = json.loads(stream.read())
+                usage = (record["response"].get("data") or {}).get("usage") or {}
+                cost = usage.get("cost")
+                call = {"kind": "model", "stage": record["request"].get("stage"),
+                        "count": record.get("request_count", 0),
+                        "retry": bool(record["request"].get("attempt")),
+                        "prompt_tokens": usage.get("prompt_tokens") or 0,
+                        "completion_tokens": usage.get("completion_tokens") or 0,
+                        "cost": cost if isinstance(cost, (int, float)) else None}
+            elif kind:
+                stream.seek(max(0, stat.st_size - 400))
+                counts = RECORDED_COUNT.findall(stream.read())
+                if counts:
+                    call = {"kind": kind[1].decode(), "stage": KIND_STAGE[kind[1].decode()],
+                            "count": int(counts[-1])}
+        self.recordings[key] = call
+        return call
+
+    def step_usage(self, run: Path, manifest: RunManifest) -> dict | None:
+        """Model calls, tokens, cost, searches and downloads for each stage a live run has run."""
+        if manifest.mode != "live":
+            return None
+        steps = {}
+        for path in run.glob("factory/*/*.execution.json"):
+            match = EXECUTION.fullmatch(path.stem)
+            if match and path.parent.name.isdigit():
+                steps[(int(path.parent.name), int(match[1]), match[2])] = read_json(path).get("before", {})
+        approved = {(review.generation, review.round, review.stage) for review in manifest.reviews}
+        totals: dict[tuple[int, int, str], dict] = {}
+        cost, unpriced = 0.0, 0
+        for path in run.glob("recordings/*.json"):
+            call = self.recorded_call(path)
+            if call is None:
+                continue
+            # A call belongs to the latest run of its stage that started before it.
+            field = f"{call['kind']}_requests"
+            mine = [key for key in steps if key[2] == call["stage"]]
+            earlier = [key for key in mine if steps[key].get(field, 0) < call["count"]]
+            key = (max(earlier, key=lambda key: steps[key].get(field, 0)) if earlier else
+                   min(mine, key=lambda key: steps[key].get(field, 0)) if mine else
+                   (manifest.generation, 0, call["stage"]))
+            step = totals.setdefault(key, {
+                "generation": key[0], "round": key[1], "stage": key[2], "approved": key in approved,
+                "model_calls": 0, "retries": 0, "prompt_tokens": 0, "completion_tokens": 0,
+                "cost": 0.0, "unpriced": 0, "searches": 0, "downloads": 0})
+            if call["kind"] == "model":
+                step["model_calls"] += 1
+                step["retries"] += call["retry"]
+                step["prompt_tokens"] += call["prompt_tokens"]
+                step["completion_tokens"] += call["completion_tokens"]
+                if call["cost"] is None:
+                    step["unpriced"] += 1
+                    unpriced += 1
+                else:
+                    step["cost"] += call["cost"]
+                    cost += call["cost"]
+            else:
+                step["searches" if call["kind"] == "search" else "downloads"] += 1
+        try:
+            search_price = float(os.environ.get("SERPAPI_COST_PER_SEARCH", ""))
+        except ValueError:
+            search_price = None
+        usage = manifest.usage
+        return {"steps": sorted(totals.values(), key=lambda step: (step["generation"], step["round"],
+                                                                    STAGES.index(step["stage"]))),
+                "total": {"model_calls": usage.model_requests, "prompt_tokens": usage.prompt_tokens,
+                          "completion_tokens": usage.completion_tokens, "searches": usage.search_requests,
+                          "downloads": usage.fetch_requests, "cost": cost, "unpriced": unpriced,
+                          "search_price": search_price if search_price and search_price > 0 else None}}
+
     def model_diagnostic(self, run: Path, manifest: RunManifest) -> dict | None:
         """Diagnose saved output; never make a model call or expose source text."""
         if manifest.status != "failed" or not manifest.pending_stage:
@@ -1144,7 +1232,8 @@ class Dashboard:
                   "reviewed_evidence": self.reviewed_evidence(run, manifest),
                   "source_text": source_text, "draft": self.draft(run) if "05_draft/draft.md" in paths else None,
                   "guardrails": guarded, "source_counts": counts, "can_find_more": bool(can_recover),
-                  "can_follow_up": self.can_follow_up(run, manifest), "follow_up_skips": skips}
+                  "can_follow_up": self.can_follow_up(run, manifest), "follow_up_skips": skips,
+                  "step_usage": self.step_usage(run, manifest)}
         result["revision"] = digest(canonical(result))
         return scrub(result)
 

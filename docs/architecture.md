@@ -95,13 +95,21 @@ new find is scored against the query that found it, and the queries take turns. 
 follow in the order the reviewer left them. Sites that already refused access go last. Read
 then aims for one more usable source per follow-up query (at most two), within the same caps.
 
-Read replaces inaccessible, unsupported, or duplicate text from reserves, within the
+Read tries every selected source before any reserve, and uses reserves only to replace
+inaccessible, unsupported, or duplicate text until coverage is met, within the
 processed-source and download-attempt caps. Only sources with at least `min_source_prose`
 characters in full sentences (default 1,200) count toward coverage, which screens out cookie
 banners and catalogue pages. Thin text stays available to Evidence. Documents the user supplied
 and demo fixtures count at any length. This checks form, not relevance or truth. Normalized text hashes remove exact duplicates; distinct host/local
 origins are a baseline for diversity, not proof of editorial independence. Partial context
 selection remains usable with segment counts and omissions recorded.
+
+A source the reviewer marks `reviewer_pick` at Discover must reach the report. Evidence's
+validator requires at least one passage from each pick that has usable text, and allows one
+passage more than the usual six for each. Draft's validator requires a citation from each pick
+with approved evidence. Python checks both and asks the model once more before the stage
+fails. Verify lists any pick that an edited report no longer cites. A required passage is not
+proof of strong evidence; the reviewer still judges it at Evidence review.
 
 `coverage.json` is recomputed at Read review from the catalog and actual normalized text.
 Its signature prevents a stale limited-coverage acknowledgment from approving changed data.
@@ -161,8 +169,8 @@ unaltered saved artifacts; it is not a promise about new live model generations.
 
 ## Versioned runs and guarded copies
 
-New runs use schema version 4 and `report_format: structured-v1`. Known version-1,
-version-2, and version-3 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
+New runs use schema version 5 and `report_format: structured-v1`. Known version-1 through
+version-4 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
 missing frozen contracts use the corresponding trusted workspace snapshot. This preserves
 old checkpoints and byte-identical replay without applying new graph or report contracts
 to their saved responses. Unknown implementation hashes stop

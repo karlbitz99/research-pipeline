@@ -168,6 +168,12 @@ def assess_coverage(inventory, documents: Documents, limits, target: int, fetch_
     for source in thin:
         issues.append(f"{source.title} ({source.id}) has only {source.prose_chars:,} characters of full "
                       "sentences, so it does not count. It may be a banner, login page, or catalogue entry.")
+    used = {source.id for source in readable}
+    for source in [*inventory.sources, *inventory.candidates]:
+        if source.reviewer_pick and source.id not in used:
+            reason = source.note or ("It was not downloaded before the download budget ran out."
+                                     if source.status == "discovered" else source.status)
+            issues.append(f"Reviewer pick {source.title} ({source.id}) cannot be used: {reason}")
     if not readable:
         issues.append("No usable source text exists. Evidence generation is blocked.")
     if synthetic:

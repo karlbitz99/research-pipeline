@@ -1,5 +1,6 @@
 """Guardrails use mocked service boundaries, actual graph/checkpoints, and strict replay."""
 
+import json
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from research_pipeline.storage import PipelineError, read_json, write_json
 
 
 def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), budget=8,
-                target=3, same_host=False, repeats=False, min_prose=0, paragraphs=None):
+                target=3, same_host=False, repeats=False, min_prose=0, paragraphs=None, picks=()):
     payload = read_json(workspace / "fixtures/architecture.json")
     original = payload["sources"]
     payload["sources"] = [{
@@ -55,8 +56,21 @@ def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), bu
     runtime = Runtime(workspace, path)
     runtime.execute()
     runtime.execute(resume=True)
+    if picks:
+        pick(runtime, *picks)
     runtime.execute(resume=True)
     return runtime, events, original
+
+
+def pick(runtime, *positions):
+    """Do what Use this source does at Discover review: put reserves first, marked as picks."""
+    path = runtime.run / "02_discover/sources.json"
+    inventory = read_json(path)
+    chosen = [inventory["candidates"][index] | {"reviewer_pick": True} for index in positions]
+    ids = {source["id"] for source in chosen}
+    inventory["candidates"] = [s for s in inventory["candidates"] if s["id"] not in ids]
+    inventory["sources"] = chosen + inventory["sources"]
+    write_json(path, inventory)
 
 
 def accept_limited(runtime, reason="The user accepts a narrow demonstration with these available sources."):
@@ -427,3 +441,53 @@ def test_followup_reads_one_source_per_query_without_raising_the_target(workspac
     coverage = read_json(runtime.run / "03_read/coverage.json")
     assert calls == [0, 1, 2, 3, 4]
     assert coverage["usable_sources"] == 5 and coverage["target_sources"] == 4
+
+
+def test_reviewer_picks_are_read_with_the_others_then_quoted_and_cited(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, picks=(0, 1))
+    inventory = read_json(runtime.run / "03_read/sources.json")
+    picked = [source["id"] for source in inventory["sources"] if source["reviewer_pick"]]
+    # Coverage was met after three sources, but every approved source is still read.
+    assert len(picked) == 2 and len(calls) == 5
+    assert [source["status"] for source in inventory["sources"]] == ["read"] * 5
+    assert len(inventory["candidates"]) == 1
+    runtime.execute(resume=True)
+    groups = read_json(runtime.run / "04_evidence/passages.json")["sources"]
+    assert [group["source_id"] for group in groups if group["reviewer_pick"]] == picked
+    evidence = read_json(runtime.run / "04_evidence/evidence.json")["items"]
+    assert {item["source_id"] for item in evidence} >= set(picked)
+    runtime.execute(resume=True, auto_approve=True)
+    report = (runtime.run / "report.md").read_text()
+    assert all(f"[{item['id']}]" in report for item in evidence if item["source_id"] in picked)
+    audit = read_json(runtime.run / "06_verify/audit.json")
+    assert not any("is not cited" in line for line in audit["limitations"])
+    assert (replay(workspace, runtime.run).run / "report.md").read_text() == report
+
+
+def test_evidence_that_skips_a_pick_is_asked_again_then_fails(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, picks=(0,))
+    client, tasks = runtime.recorder.client, []
+
+    def ignores_picks(request):
+        if request["stage"] != "04_evidence":
+            return type(client).model(request)
+        tasks.append(request["messages"])
+        return {"content": json.dumps({"new_items": [], "gaps": [], "followup_queries": []}),
+                "usage": {}, "model": "stub"}
+
+    client.model = ignores_picks
+    with pytest.raises(PipelineError, match="The reviewer picked these sources"):
+        runtime.execute(resume=True)
+    assert len(tasks) == 2 and "The reviewer picked S" in tasks[0][0]["content"]
+    assert "select at least one passage from each" in tasks[1][-1]["content"]
+
+
+def test_a_pick_that_cannot_be_downloaded_is_reported(workspace, monkeypatch):
+    runtime, calls, _ = guarded_run(workspace, monkeypatch, blocked=(3,), picks=(0,))
+    inventory = read_json(runtime.run / "03_read/sources.json")
+    assert inventory["sources"][0]["location"].endswith("/doc3")
+    assert calls == [3, 0, 1, 2]
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert coverage["sufficient"]
+    assert any(issue.startswith("Reviewer pick LangGraph and ICM research source 3")
+               for issue in coverage["issues"])

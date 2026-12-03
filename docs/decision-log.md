@@ -136,6 +136,27 @@ bundled runtime are now translated, so the dashboard shows their real message. C
 draft sentence against its quotes is planned separately and needs a paid test first. See the
 [core fixes plan](core-fixes-plan.md).
 
+## Reviewer picks are read and used, 3 December 2026
+
+A reviewer chose a reserve at Discover and expected it to be added to the three default
+sources. Read stopped once three sources had text, so the pick pushed one of the defaults out,
+and nothing made Evidence or the Draft use it.
+
+Schema 5 reads every selected source and uses reserves only to replace failures. A reserve the
+reviewer adds is marked `reviewer_pick`. Evidence must quote each pick, with one more passage
+allowed for each, and the Draft must cite it. Python checks both and asks the model once more
+before the stage fails.
+
+- **Only picks are required.** Requiring every default source would force weak, word-matched
+  pages into the report. The reviewer can still drop a default with **Move to reserves**.
+- **A pick that can't be read is reported, not replaced.** Another reserve is not what the
+  reviewer chose.
+- **A required quote is not strong evidence.** The reviewer still judges it at Evidence review
+  and can remove it there.
+
+The schema-4 runtime and contracts are bundled byte for byte as `legacy/v4`, so saved schema-4
+runs and the published examples keep their behavior.
+
 ## Approving Evidence goes forward, 3 December 2026
 
 In a live run, approving Evidence sent the run back to Discover because the model had suggested

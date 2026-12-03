@@ -281,7 +281,7 @@ def test_failed_evidence_review_reopens_without_generation_and_replays_edits(das
     assert dashboard.manifest(result["target_run_id"]).usage.external_requests == 0
 
 
-@pytest.mark.parametrize("version", ["v2", "v3"])
+@pytest.mark.parametrize("version", ["v2", "v3", "v4"])
 def test_reopening_evidence_keeps_an_older_run_loadable(dashboard, version):
     import importlib
 
@@ -1064,3 +1064,94 @@ def test_history_cleanup_keeps_runs_that_are_busy_or_still_read(dashboard):
     assert result["removed"] == [] and "replay" in result["skipped"][0]["reason"]
     # Removing both moves the replay first, so the pair leaves together.
     assert history(dashboard, "remove", run_id, replayed)["removed"] == [replayed, run_id]
+
+
+def mark_pick(app, run_id):
+    artifact = app.artifact(run_id, "02_discover/sources.json")
+    inventory = json.loads(artifact["content"])
+    inventory["sources"][-1]["reviewer_pick"] = True
+    app.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(inventory),
+                                         expected_sha256=artifact["sha256"]))
+    return inventory["sources"][-1]["id"]
+
+
+def test_reviewer_picks_are_saved_for_new_runs_and_refused_by_older_ones(dashboard):
+    import importlib
+
+    from research_pipeline.compat import legacy_module
+    run_id = start(dashboard)
+    action(dashboard, run_id, "approve")
+    picked = mark_pick(dashboard, run_id)
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    evidence = json.loads(dashboard.artifact(run_id, "04_evidence/evidence.json")["content"])
+    cited = [item["id"] for item in evidence["items"] if item["source_id"] == picked]
+    report = dashboard.artifact(run_id, "report.md")["content"]
+    assert cited and any(f"[{eid}]" in report for eid in cited)
+    # The dashboard only offers picks from schema 5, because older runs reject the field.
+    models = importlib.import_module("research_pipeline.legacy.v4.models")
+    question = json.loads((dashboard.root / "fixtures/architecture.json").read_text())["question"]
+    run = legacy_module("v4").make_run(dashboard.root, models.ResearchBrief(question=question), "demo",
+                                       models.Settings(), fixture="architecture")
+    server.Runtime(dashboard.root, run).execute()
+    action(dashboard, run.name, "approve")
+    with pytest.raises(PipelineError):
+        mark_pick(dashboard, run.name)
+
+
+def test_each_step_shows_its_model_calls_tokens_cost_searches_and_downloads(workspace, monkeypatch):
+    from test_acquisition import guarded_run
+
+    from research_pipeline.adapters import FixtureClient
+    scripted = FixtureClient.model
+
+    def priced(self, request):
+        return scripted(self, request) | {"usage": {"prompt_tokens": 100, "completion_tokens": 20,
+                                                     "cost": 0.0005}}
+
+    monkeypatch.setattr(FixtureClient, "model", priced)
+    runtime, downloads, _ = guarded_run(workspace, monkeypatch)
+    # A download record is read from its end, so a large body costs nothing to count.
+    big = next(path for path in (runtime.run / "recordings").glob("*.json")
+               if json.loads(path.read_text())["kind"] == "fetch")
+    record = json.loads(big.read_text())
+    record["response"]["data"]["body"] = "A" * 2_000_000
+    write_json(big, record)
+    app = server.Dashboard(workspace)
+    usage = app.step_usage(runtime.run, runtime.manifest)
+    steps = {step["stage"]: step for step in usage["steps"]}
+    assert steps["01_scope"] | {"cost": round(steps["01_scope"]["cost"], 6)} == {
+        "generation": 1, "round": 0, "stage": "01_scope", "approved": True, "model_calls": 1,
+        "retries": 0, "prompt_tokens": 100, "completion_tokens": 20, "cost": 0.0005, "unpriced": 0,
+        "searches": 0, "downloads": 0}
+    assert steps["02_discover"]["searches"] == runtime.manifest.usage.search_requests > 0
+    assert steps["03_read"]["downloads"] == len(downloads) == 3
+    assert not steps["03_read"]["approved"] and steps["02_discover"]["approved"]
+    assert usage["total"]["search_price"] is None
+    monkeypatch.setenv("SERPAPI_COST_PER_SEARCH", "0.015")
+    assert app.step_usage(runtime.run, runtime.manifest)["total"]["search_price"] == 0.015
+    assert app.detail(runtime.run.name)["step_usage"]["total"]["downloads"] == 3
+
+
+def test_engine_notes_the_dashboard_rewrites_still_use_the_same_words():
+    """app.js says these engine notes in everyday words. If one changes, update PLAIN or READER."""
+    root = Path(__file__).resolve().parents[1]
+    engine = "".join(path.read_text() for path in sorted((root / "src/research_pipeline").glob("*.py")))
+    app = (root / "dashboard/static/app.js").read_text()
+    for phrase, pattern in [
+        ("segments omitted by lexical context selection.", r"segments omitted by lexical context selection\."),
+        ("## Pipeline audit", "## Pipeline audit"),
+        ("## Processing limitations", "## Processing limitations"),
+        ("Unperformed follow-up suggestion: ", "Unperformed follow-up suggestion: "),
+        ("normalized segment ", "normalized segment "),
+        ("No extractable text; the file may be empty or require OCR.",
+         r"No extractable text; the file may be empty or require OCR\."),
+        ("Citation checks verify identifiers and exact quotations.",
+         r"Citation checks verify identifiers and exact quotations\."),
+        ("Source-count and origin checks are baselines; relevance and evidential support require review.",
+         r"Source-count and origin checks are baselines; relevance and evidential support require "
+         r"review\."),
+        ("is not cited in the report.", r"is not cited in the report\."),
+    ]:
+        assert phrase in engine, phrase
+        assert pattern in app, pattern

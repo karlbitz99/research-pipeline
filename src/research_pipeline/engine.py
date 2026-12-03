@@ -29,6 +29,8 @@ from .acquisition import (
 from .adapters import FixtureClient, LiveClient, Recorder, source_id
 from .context import bundle, messages
 from .models import (
+    MAX_SELECTIONS,
+    SELECTIONS,
     STAGES,
     Audit,
     CoverageAssessment,
@@ -147,7 +149,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=4, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=5, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -406,6 +408,7 @@ class Runtime:
         target = min(state.get("desired_usable_sources", limits.target_sources), limits.sources)
         prior = self.latest_review("03_read") if state.get("round", 0) else None
         queue = [*inventory.sources, *inventory.candidates]
+        listed = {source.id for source in inventory.sources}
         reserves = {source.id for source in inventory.candidates}
         catalog, seen = [], set()
         inventory.sources = catalog
@@ -466,9 +469,11 @@ class Runtime:
             write_json(self.path("03_read/sources.json"), inventory)
             self.refresh_documents(target)
             coverage = read_record(self.path("03_read/coverage.json"), CoverageAssessment)
-            # All originally approved candidates are tried before deciding whether reserves are needed.
+            # Every approved source is tried, so a source the reviewer adds is read as well as the
+            # others, not instead of one. Reserves are read only while coverage falls short.
             # A follow-up also aims for one source per query, without raising the approval target.
-            if coverage.sufficient and coverage.usable_sources >= state.get("reading_goal", 0):
+            if (coverage.sufficient and coverage.usable_sources >= state.get("reading_goal", 0)
+                    and listed <= seen):
                 break
         inventory.candidates = [item for item in queue if item.id not in seen]
         inventory.notes = list(dict.fromkeys(inventory.notes))
@@ -615,11 +620,23 @@ class Runtime:
         write_json(self.path("04_evidence/passage_index.json"), passages)
         write_json(self.path("04_evidence/passages.json"), group_passages(documents, passages))
         write_json(self.path("04_evidence/previous_evidence.json"), previous)
+        # Each source the reviewer picked must be quoted at least once, in addition to the usual six.
+        quoted = {item.source_id for item in previous.items}
+        offered = {passage.source_id for passage in passages.passages}
+        required = [document.source.id for document in documents.documents
+                    if document.source.reviewer_pick and document.source.id in offered
+                    and document.source.id not in quoted][:MAX_SELECTIONS]
+        limit = min(MAX_SELECTIONS, SELECTIONS + len(required))
+        picks = (f"The reviewer picked {', '.join(required)} (reviewer_pick in passages.json): "
+                 "select at least one passage from each, the one that bears most directly on the "
+                 "question. ") if required else ""
         result = self.model("04_evidence", instructions,
-                            "Interpret up to six NEW passages by their passage_id. Do not generate quotations, "
+                            f"Interpret up to {limit if required else 'six'} NEW passages by their "
+                            f"passage_id. {picks}Do not generate quotations, "
                             "source IDs, segment IDs, or evidence IDs: Python supplies these. Prior approved "
                             "records are preserved unchanged. Identify gaps and at most two follow-up queries.",
-                            EvidenceSelections, lambda value: selection_issues(value, passages))
+                            EvidenceSelections,
+                            lambda value: selection_issues(value, passages, required, limit))
         evidence = resolve_selections(result, passages, previous)
         if self.manifest.semantic_round >= self.manifest.settings.limits.followup_rounds:
             evidence.gaps += [f"Unperformed follow-up suggestion: {q}" for q in evidence.followup_queries]
@@ -628,20 +645,27 @@ class Runtime:
 
     def draft(self, instructions: dict, state: GraphState) -> None:
         evidence = read_record(self.path("04_evidence/evidence.json"), EvidenceSet)
+        inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
         if not evidence.items:
-            inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
             markdown, _ = provenance(empty_report(self.brief.question, evidence), evidence, inventory,
                                      prefix="../")
             write_text(self.path("05_draft/draft.md"), markdown)
             return
+        # Every source the reviewer picked that has approved evidence is cited at least once.
+        required = [source.id for source in inventory.sources if source.reviewer_pick
+                    and any(item.source_id == source.id for item in evidence.items)]
+        picks = (" The reviewer picked these sources; cite at least one evidence item from each: "
+                 + "; ".join(f"{sid} ({', '.join(i.id for i in evidence.items if i.source_id == sid)})"
+                             for sid in required) + ".") if required else ""
         result = self.model("05_draft", instructions,
                             "Compose a qualified main claim, focused supporting paragraphs, and a conclusion "
                             "using only approved evidence. Return plain prose in separate schema fields, with "
                             "evidence_ids on EVERY claim/paragraph/conclusion. No Markdown or bibliography; "
                             "Python renders those. Attribute self-reports, label inference, expose gaps. "
-                            "Use disagreements only for conflicting evidence; keep below roughly 800 words.",
-                            ReportComposition, lambda value: composition_issues(value, evidence))
-        inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
+                            "Use disagreements only for conflicting evidence; keep below roughly 800 words."
+                            + picks,
+                            ReportComposition,
+                            lambda value: composition_issues(value, evidence, required))
         markdown, _ = provenance(compose(result, evidence), evidence, inventory, prefix="../")
         write_json(self.path("05_draft/composition.json"), result)
         write_text(self.path("05_draft/draft.md"), markdown)
@@ -661,6 +685,11 @@ class Runtime:
         limitations += coverage.issues
         if not coverage.sufficient:
             limitations.append(f"Limited source coverage explicitly accepted: {coverage.reason}")
+        cited = set(CITATION.findall(draft))
+        for source in inventory.sources:
+            ids = {item.id for item in evidence.items if item.source_id == source.id}
+            if source.reviewer_pick and source.status in {"read", "partial"} and not ids & cited:
+                limitations.append(f"Reviewer pick {source.title} ({source.id}) is not cited in the report.")
         limitations.append("Source-count and origin checks are baselines; relevance and evidential support require review.")
         if not docs.documents:
             limitations.append("No usable source text was available; the research question remains unanswered.")
@@ -992,7 +1021,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=4, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=5, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

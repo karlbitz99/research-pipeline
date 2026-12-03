@@ -35,8 +35,8 @@ and written status. No sounds, external fonts, images, or animation libraries ar
   **Report**. The review buttons stay at the bottom of the window while work is pending,
   except on very small or short screens.
 - **The side column** holds the scoreboard (usable sources, evidence records, and requests
-  used against their caps), **Review activity**, and **Run details** with the run ID, model,
-  tokens, generation, and runtime. It moves below the stage panel on narrower windows.
+  used against their caps), **Review activity** with what each step used, and **Run details**
+  with the run ID, model, tokens, cost, generation, and runtime. It moves below the stage panel on narrower windows.
 - **Appearance**, at the foot of the sidebar, offers **Match system**, **Light**, and **Dark**.
   The choice is saved in this browser.
 - **How the relay works** opens a five-step guide. Use **Next**, **Back**, or the arrow keys.
@@ -88,9 +88,11 @@ Existing runs retain their saved settings.
 3. Choose **Approve & pass baton**. The review controls stay at the bottom of the window on
    long handoffs. Discover shows each selected and reserve source with its search snippet.
    Snippets remain discovery metadata; the next stage fetches and extracts the source text.
-   To prefer a reserve, choose **Use this source**: it moves to the front of the read order.
-   **Move to reserves** sends a selected source to the back of the reserves. Each click saves
-   `02_discover/sources.json`, so the approval records it as your edit.
+   To add a reserve, choose **Use this source**. It becomes your pick, marked **Your pick**:
+   Read downloads it along with the selected sources, Evidence must quote it, and the Draft
+   must cite it. **Move to reserves** takes a selected source off the list. Each click saves
+   `02_discover/sources.json`, so the approval records it as your edit. Runs made before
+   schema 5 stop reading once coverage is met, so there the buttons only change the order.
 4. Approve Discover, then inspect Read's **extracted text**. Paragraph/page markers
    identify passages. The fixture uses synthetic Markdown sources; a real PDF can be
    supplied through the CLI input option or **Add PDF or Markdown** at Read review.
@@ -131,7 +133,10 @@ check prove? What does it leave uncertain? Why does a saved replay differ from f
 
 ## Ask a new question
 
-Choose **New research**, enter a question and intended audience, then **Start research**.
+Choose **New research**, enter a question, pick who the report is for, then **Start research**.
+The audience list runs from a curious reader or a middle school student to a researcher or a
+policymaker. **Someone else…** lets you describe the reader in your own words. The Draft writes
+for that reader.
 Arbitrary questions require live mode and both keys. Queries and readable source text
 are sent to the configured services; do not put confidential material into a question
 unless those services are appropriate for it. See [live setup](live-setup.md).
@@ -146,9 +151,12 @@ not evaluate real origin diversity or research quality.
 
 Discover pools results from all permitted planned queries, deduplicates and ranks them,
 then shows selected sources and reserves. Ranking is a visible relevance/domain heuristic;
-review it yourself. Read works down the selected sources and then the reserves, and stops
-once coverage is met, so order decides what gets read. The swap buttons change that order;
-in a follow-up, sources already read stay and the swaps reorder only the new ones. A failed
+review it yourself. Read tries every selected source, then uses the reserves in order only to
+replace one that fails, until coverage is met. A reserve you add with **Use this source** is
+your pick: Evidence must quote at least one passage from it, on top of the usual six, and the
+Draft must cite it. If a pick can't be read, Read's coverage notes say so. In a follow-up,
+sources already read stay. Runs made before schema 5 stop reading once coverage is met, so
+there order decides what gets read and the buttons only change the order. A failed
 page consumes a distinct-source slot and its actual download attempts, but does not count
 as a usable source. Retries share the download budget. Cached
 responses do not consume a new request. See [the exact source policy](source-guardrails.md).
@@ -191,7 +199,12 @@ not yet produced a current handoff. Inaccessible/partial sources and unresolved 
 shown in their saved records rather than hidden.
 
 Changing `#run=RUN_ID` in the address bar opens that run, after asking about unsaved edits.
-**Review activity** lists every approval with its generation and round.
+**Review activity** lists every approval with its generation and round. In a live run, each
+step also shows what it used: model calls (with retries), tokens and their cost, searches, and
+downloads. A step waiting for review, or one that stopped with an error, is listed too. **Used
+so far** at the top adds them up. The cost is what Hugging Face reports with each reply.
+SerpApi bills by plan, so searches aren't priced unless you add `SERPAPI_COST_PER_SEARCH`
+(dollars per search, for example `0.015`) to `.env` and restart the dashboard.
 
 Opening an existing live run does not execute it. Approve, Retry, Rerun, and Start are
 explicit actions. The previously verified live run can still require more requests to
@@ -249,6 +262,19 @@ Malformed, stale, or content-changing copies are ignored. The original report an
 remain intact, including all semantic-review warnings and limitations. The toolbar offers
 **Download original** and **Download reading copy** when this formatted copy is available;
 ordinary reports use **Download Markdown**. Rendering does not call any research service.
+
+The rendered report, the Draft overview, and the PDF say the engine's notes in everyday words:
+"82 segments omitted by lexical context selection" reads as "82 passages were left out to stay
+within the model's length limit", **Pipeline audit** reads as **The model's review (advice
+only)**, and retrieval timestamps read as dates. Only the display changes; `report.md`,
+**Show Markdown source**, the handoff files, and downloads keep the saved wording.
+`tests/test_dashboard.py` fails if the engine's wording changes without the dashboard.
+
+Once Verify is approved, Verify and the report toolbar offer **Save as PDF**. It opens the
+browser's print window with only the report, in dark ink on white, followed by a short note on
+how it was checked. Links to files on this computer (**Saved source text**, **Evidence record**,
+the source library) are left out because they can't be opened from a PDF. Choose **Save as PDF** there (in Safari, the **PDF** menu at the bottom).
+The browser's own PDF keeps links and any language in the report.
 See the [rendering checks](report-rendering-validation.json).
 
 ## Follow claims back to sources
