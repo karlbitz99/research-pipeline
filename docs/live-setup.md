@@ -1,7 +1,9 @@
 # Live setup and cost controls
 
-Live integration is implemented but remains unverified until a successful explicitly
-selected live run. The tests use mocked service responses; fixtures use no service.
+Updated 2 December 2026. Live use works: five live runs have finished with real Hugging
+Face and SerpApi calls, two of them on the current version (schema 4). That shows the
+connections work, not that the research is good. Your own accounts are verified only when
+your own run succeeds. The tests use mocked service responses; fixtures use no service.
 
 ## Credentials
 
@@ -31,8 +33,8 @@ credits, quota, or model compatibility; those are checked by actual live request
 
 ### Other ways to configure
 
-Create a Hugging Face token with inference permissions and a SerpApi account key.
-Set them in your terminal without putting their real values in version-controlled files:
+With the same token and key, you can set them in your terminal instead. Don't put their
+real values in version-controlled files:
 
 ```sh
 export HF_TOKEN='YOUR_TOKEN'
@@ -49,10 +51,8 @@ uv run --env-file .env --no-editable research doctor
 uv run --env-file .env --no-editable research run "YOUR QUESTION" --mode live --max-sources 3 --max-search-calls 2 --max-model-calls 8
 ```
 
-Create the token at [Hugging Face token settings](https://huggingface.co/settings/tokens)
-with permission to call Inference Providers. Obtain the search key at
-[SerpApi API key settings](https://serpapi.com/manage-api-key). Confirm credits and quota
-in those accounts before the live run. The doctor verifies presence, not account access.
+Confirm credits and quota in those accounts before the live run. The doctor verifies
+presence, not account access.
 
 `.env.example` documents variable names; the program does not automatically load `.env`.
 The doctor prints presence, never the values. API tokens are used only by their service
@@ -67,8 +67,9 @@ Verify your own account limits; no purchase, subscription, or credit top-up is p
 
 ## Model profile and compatibility
 
-The live-test configuration uses model `Qwen/Qwen3-32B:deepinfra`, SDK provider `auto`,
-temperature `0.2`, and 2,000 maximum output tokens per model request. The SDK's `auto`
+The tested configuration uses model `Qwen/Qwen3-32B:deepinfra`, SDK provider `auto`,
+temperature `0.2`, and 4,000 maximum output tokens per model request. An earlier limit of
+2,000 cut off Evidence replies; see the [investigation](evidence-debug.md). The SDK's `auto`
 selection sends chat requests to Hugging Face's unified router; the `:deepinfra` suffix
 pins the actual provider. It does not allow replacement by a different provider.
 [Routing documentation](https://huggingface.co/docs/inference-providers/en/routing)
@@ -77,8 +78,9 @@ On 1 December 2026, the authenticated router catalog advertised DeepInfra with s
 output support for Qwen/Qwen3-32B. The older provider-specific SDK route returned HTTP
 400 (model not supported), even though the public Hub mapping listed it. This profile
 uses the documented unified route instead. The setup helper adds it when settings are
-absent, and preserves existing settings. `.env.example` contains this profile. The
-application's original historical default remains Cerebras when no override is supplied.
+absent, and preserves existing settings. `.env.example` contains this profile, and the
+dashboard uses it by default. **The command line does not:** without `HF_MODEL_ID` and
+`HF_PROVIDER`, it uses `Qwen/Qwen3-32B` on provider `cerebras`. Load `.env` to avoid that.
 
 Hugging Face's [structured-output example](https://huggingface.co/docs/inference-providers/en/guides/structured-output)
 demonstrates the model and JSON-schema interface. A public catalog entry establishes
@@ -97,6 +99,14 @@ recordings include the returned model identifier and reported token usage.
 
 ## First live run
 
+The simplest way is the dashboard. Start it with your keys, then enter a question:
+
+```sh
+uv run --env-file .env --no-editable python dashboard/server.py
+```
+
+For a small first run from the command line:
+
 ```sh
 uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live --provider auto --model Qwen/Qwen3-32B:deepinfra --input /path/to/2603.16021v2.pdf --max-sources 3 --max-search-calls 2 --max-model-calls 8
 ```
@@ -111,22 +121,32 @@ succeeded, not that the chosen model is good at the research task.
 | Limit | Default |
 | --- | --- |
 | Search attempts | 5 across the whole run |
+| Model attempts | 16 across the whole run; 8 in the dashboard |
+| Download attempts | 8 across the whole run |
+| Usable sources to aim for | 3 |
+| Candidate pool | 10 |
 | Processed source inventory | 8, local inputs first |
-| Model attempts | 16 across the whole run |
-| Follow-up rounds | 1 |
-| Source content per model handoff | 6,000 selected characters per source |
+| Output tokens per model reply | 4,000 |
+| Source-recovery rounds after Read | 1 |
+| Follow-up rounds after Evidence | 1 |
 | Full declared model context | 60,000 characters |
+| Source text sent to Evidence | One budget shared by all sources, sized from the room left in the context |
 | Download size | 10 MB per resource |
 | Network timeouts | 20 seconds per source socket operation; 30 search; 60 inference |
 
+The text budget is shared like this. Passages quoted by approved evidence, pinned segments,
+and each source's best segment go first. Half of the room, up to 6,000 characters per source,
+is then split evenly. The rest goes to the best remaining segments from any source.
+
 These are character and request limits, not exact input-token or dollar budgets.
-Provider billing is authoritative. Transient model/search failures receive at most
-two attempts, and malformed model JSON also receives at most two attempts. Every
+Provider billing is authoritative. Transient model, search, and download failures receive at
+most two attempts, and malformed model JSON also receives at most two attempts. Every
 actual attempt consumes budget. Successful cached responses consume no new request.
 Source failures are recorded and surfaced; use a rerun or new source to recover.
 
-CLI controls are `--max-search-calls`, `--max-model-calls`, and `--max-sources` on
-`run`. Rerun can explicitly raise the cumulative search/model limits. A source limit
+CLI controls on `run` are `--max-search-calls`, `--max-model-calls`, `--max-fetch-calls`,
+`--max-sources`, `--target-sources`, `--candidate-pool`, `--max-output-tokens`, and
+`--min-source-prose`. `rerun` can explicitly raise the cumulative limits. A source limit
 is a cap on selected candidates, not a promise that every selected page can be read.
 
 Selected document text is sent to Hugging Face in live mode. Use public or otherwise

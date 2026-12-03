@@ -99,23 +99,23 @@ test("a saved running manifest without an active worker is interrupted", () => {
   assert.equal(result.leg, 4);
   assert.equal(result.phase, "interrupted");
 });
-test("reduced motion still recenters the track and reports the real handoff", () => {
+test("reduced motion skips the animation but reports the real handoff", () => {
   const before = relay().describe(run());
   const after = relay().describe(run("06_verify"));
   assert.deepEqual(relay().presentation(before, after, true), {
-    pass: "forward", animate: false, scroll: true,
+    pass: "forward", animate: false,
   });
 });
-test("opening a saved later leg centers it immediately without a fictional pass", () => {
+test("opening a saved later leg never shows a fictional pass", () => {
   const after = relay().describe(run("06_verify"));
   assert.deepEqual(relay().presentation(null, after, false), {
-    pass: null, animate: false, scroll: true,
+    pass: null, animate: false,
   });
 });
-test("stable polling leaves the current track scroll and animation alone", () => {
+test("stable polling leaves the track alone", () => {
   const before = relay().describe(run("03_read"));
   assert.deepEqual(relay().presentation(before, relay().describe(run("03_read")), false), {
-    pass: null, animate: false, scroll: false,
+    pass: null, animate: false,
   });
 });
 function lapFor(pending, rounds, extra = {}) {

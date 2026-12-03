@@ -4,52 +4,84 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dashboard-token" content="__DASHBOARD_TOKEN__">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#bd462e">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#202b26">
   <meta name="description" content="Research Relay — take a question to the finish line, one evidence-backed handoff at a time.">
   <title>Research Relay · Pass the evidence</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%23b5422a'/%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='2'%3E%3Crect x='6' y='14' width='36' height='20' rx='10'/%3E%3C/g%3E%3Cg transform='rotate(-38 24 24)'%3E%3Crect x='7' y='20' width='34' height='8' fill='%23ffd66b'/%3E%3Cellipse cx='7' cy='24' rx='2.4' ry='4' fill='%2362401a'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
   <script src="/relay.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to research workspace</a>
-  <aside class="sidebar" aria-label="Research navigation">
-    <a class="brand" href="#new" id="brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>Research<br>Relay<small>PASS THE EVIDENCE.</small></span></a>
-    <button id="new-run" class="button primary wide">＋ New research</button>
-    <div class="sidebar-heading"><h2>Your runs</h2><span id="run-count" class="count">0</span></div>
-    <label class="sr-only" for="run-filter">Filter research runs</label>
-    <input id="run-filter" type="search" placeholder="Find a question…" autocomplete="off">
-    <nav id="run-list" class="run-list" aria-label="Saved runs"><p class="muted">Loading your workspace…</p></nav>
-    <div class="sidebar-footer">
-      <div class="sidebar-motto">Curiosity starts it.<br><em>Evidence carries it.</em></div>
-      <button id="guide-button" class="button quiet wide">How the relay works</button>
-      <div class="local-status"><span class="status-dot"></span><span>Local workspace<small>Saved on this computer</small></span></div>
-    </div>
-  </aside>
-  <main id="main" tabindex="-1">
-    <header class="topbar"><span>THE RESEARCH TRACK</span><span class="topbar-note">One question. Six legs. Go the distance.</span><span class="topbar-tag">LOCAL &amp; IN YOUR LANE</span></header>
-    <div id="connection" class="connection hidden" role="status"></div>
-    <div id="workspace" class="workspace"></div>
-  </main>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Research navigation">
+      <div class="sidebar-top">
+        <a class="brand" href="#new" id="brand">
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#b5422a"/><g fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.5"><rect x="5" y="13" width="38" height="22" rx="11"/><rect x="10" y="18" width="28" height="12" rx="6"/></g><g transform="rotate(-38 24 24)"><rect x="7" y="20.5" width="34" height="7" fill="#ffd66b"/><ellipse cx="41" cy="24" rx="2" ry="3.5" fill="#ffd66b"/><ellipse cx="7" cy="24" rx="2" ry="3.5" fill="#62401a" stroke="#ffe29a"/></g></svg>
+          <span class="brand-name">Research<br>Relay<small>Pass the evidence.</small></span>
+        </a>
+        <button id="runs-toggle" class="button quiet" type="button" aria-expanded="false" aria-controls="sidebar-body">Runs</button>
+      </div>
+      <button id="new-run" class="button primary" type="button"><span class="new-label">New research</span></button>
+      <div class="sidebar-body" id="sidebar-body">
+        <div class="search" id="run-search"><label class="sr-only" for="run-filter">Find a saved run</label><input id="run-filter" type="search" placeholder="Find a question…" autocomplete="off"></div>
+        <div class="segmented" id="run-kinds" role="group" aria-label="Which runs to list"></div>
+        <nav id="run-list" class="run-list" aria-label="Saved runs"><p class="muted">Loading your workspace…</p></nav>
+        <div class="sidebar-footer">
+          <button id="guide-button" class="button quiet" type="button">How the relay works</button>
+          <div class="appearance"><label for="theme">Appearance</label><select id="theme"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+          <div class="local-status"><span class="status-dot"></span>Saved on this computer</div>
+        </div>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div id="connection" class="connection hidden" role="status"></div>
+      <div id="workspace" class="workspace"></div>
+    </main>
+  </div>
   <div id="toast" class="toast hidden" role="alert"></div>
   <dialog id="rerun-settings" aria-labelledby="rerun-title"></dialog>
   <dialog id="coverage-review" aria-labelledby="coverage-title"></dialog>
   <dialog id="citation-inspector" aria-labelledby="citation-title"></dialog>
   <dialog id="guide" aria-labelledby="guide-title">
-    <div class="dialog-heading"><span class="eyebrow">A learning-first workflow</span><button id="close-guide" class="icon-button" aria-label="Close pipeline guide">✕</button></div>
-    <h2 id="guide-title">Great research is a relay.</h2>
-    <p>Each stage carries your question a little further. The gold baton shows where work is happening; it waits at review gates until you approve the handoff. Following a citation or inspecting an earlier stage leaves the baton with the actual active leg. A follow-up or rerun can take it back around for more evidence.</p>
-    <p>LangGraph controls <strong>when work happens</strong>. ICM defines <strong>what context each stage receives</strong> and the files it hands to the next stage.</p>
-    <div class="guide-columns">
-      <section><h3>LangGraph · execution</h3><p><strong>State</strong> stores the stage, review gate, and follow-up round. <strong>Nodes</strong> perform a stage or request review. <strong>Edges</strong> route to the next node.</p><p>SQLite checkpoints let a run resume after a process restart. Generation and review use separate nodes, so approving a handoff does not repeat a completed model call.</p></section>
-      <section><h3>ICM · context</h3><ol><li><strong>Identity:</strong> workspace purpose and boundaries.</li><li><strong>Routing:</strong> the root context instructions.</li><li><strong>Stage contract:</strong> declared inputs, process, outputs, and checks.</li><li><strong>References:</strong> stable research conventions.</li><li><strong>Working artifacts:</strong> this run’s plan, sources, evidence, and draft.</li></ol></section>
-    </div>
-    <h3>What you can do here</h3>
-    <p>Ask any text-based research question in live mode. Review the authoritative handoff at each pause, optionally edit it, then approve and continue. The next stage reloads your saved edit. Rerunning a stage archives its prior outputs and invalidates dependent work.</p>
-    <p>The Evidence stage can request <strong>one</strong> follow-up discovery round when budgets allow. Unresolved gaps remain visible in the report. Mechanical citation checks validate references and exact excerpts; model and human review still assess whether a claim is justified.</p>
-    <div class="notice"><strong>About the demo:</strong> both demo topics use authored, deterministic fixtures. They exercise the real graph without web searches, model inference, or fresh research. Replay uses saved responses only.</div>
-    <p class="muted">This dashboard is a project addition to the ICM adaptation. Retrieved text is research data and cannot grant tool permissions. Detailed explanations and exercises are in <code>docs/learning-guide.md</code> and <code>docs/architecture.md</code>.</p>
+    <div class="dialog-heading"><span class="eyebrow" id="guide-title">How the relay works</span><button id="close-guide" class="icon-button" type="button" aria-label="Close guide"></button></div>
+    <section class="guide-step">
+      <h2>Your question runs six legs.</h2>
+      <p>Each stage reads the approved work before it and hands on a file you can check.</p>
+      <ol class="guide-legs">
+        <li><strong>1. Scope</strong>Splits the question and plans searches.</li><li><strong>2. Discover</strong>Finds and ranks possible sources.</li>
+        <li><strong>3. Read</strong>Downloads pages and saves their text.</li><li><strong>4. Evidence</strong>Pairs claims with exact quotes.</li>
+        <li><strong>5. Draft</strong>Writes the report from that evidence.</li><li><strong>6. Verify</strong>Checks citations and lists limits.</li>
+      </ol>
+    </section>
+    <section class="guide-step" hidden>
+      <h2>You hold every exchange.</h2>
+      <p>The gold baton marks the stage that has the work. In a guided run it waits there until you approve. Looking at another stage never moves it.</p>
+      <ol><li><strong>Read</strong> the stage’s output.</li><li><strong>Edit</strong> it if something is wrong. The next stage uses your saved version.</li><li><strong>Approve</strong> it to pass the baton. Each approval is saved with the run.</li></ol>
+    </section>
+    <section class="guide-step" hidden>
+      <h2>The baton can come back.</h2>
+      <p>Two things can send a run back to Discover, once each and within the request limits you set:</p>
+      <ul><li><strong>Too few usable sources</strong> after Read.</li><li><strong>Gaps in the evidence</strong> after Evidence.</li></ul>
+      <p>Earlier approvals stay saved. Gaps that remain are listed in the report. Rerunning a stage archives its old output and everything after it.</p>
+    </section>
+    <section class="guide-step" hidden>
+      <h2>LangGraph runs it. ICM scopes it.</h2>
+      <div class="guide-columns">
+        <section><h3>LangGraph · when work happens</h3><p><strong>State</strong> keeps the current stage and round. <strong>Nodes</strong> do a stage or ask for review. <strong>Edges</strong> pick what comes next. Checkpoints let a run resume after a restart without repeating finished model calls.</p></section>
+        <section><h3>ICM · what each stage sees</h3><p>Plain files set the context: <strong>identity</strong>, <strong>routing</strong>, a <strong>stage contract</strong>, shared <strong>references</strong>, and this run’s <strong>working files</strong>. The contract’s input table decides what reaches the model.</p></section>
+      </div>
+      <p class="muted">More in <code>docs/learning-guide.md</code> and <code>docs/architecture.md</code>.</p>
+    </section>
+    <section class="guide-step" hidden>
+      <h2>A matched quote is not proof.</h2>
+      <p>The program checks that each quote really appears in the saved source text. It can’t tell whether the quote supports the claim, or whether the source is right. That judgment is yours.</p>
+      <div class="notice"><p><strong>About demos and replays.</strong> Demos run the real workflow on made-up sources and fixed responses, with no outside calls. Replays rebuild a run from its saved responses only.</p></div>
+      <p>Text from web pages is treated as data. It can’t give the program instructions.</p>
+    </section>
+    <div class="guide-nav"><button id="guide-back" class="button" type="button">Back</button><span id="guide-count" role="status"></span><button id="guide-next" class="button primary" type="button">Next</button></div>
   </dialog>
 </body>
 </html>

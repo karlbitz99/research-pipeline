@@ -162,6 +162,6 @@ replacement, review, recovery, derivation, and replay. `compat.py` pins legacy b
 Dashboard actions use the same runtime and validators as the CLI.
 
 The [validation record](source-guardrails-validation.json) records 110 passing tests and
-browser checks without new live research calls. A fresh live guarded download-to-report
-run remains unverified. OCR, browser rendering, authenticated sites, and access-control
+browser checks without new live research calls. Guarded live runs have since gone from
+download to report; see the [current validation record](validation.md). OCR, browser rendering, authenticated sites, and access-control
 bypass remain outside this version.

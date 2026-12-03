@@ -21,10 +21,27 @@ The counter shows approved stages, not elapsed time or a research-quality score.
 follow-up reopens Discover, Read, and Evidence, and source recovery reopens Discover and
 Read, so the counter drops back. The track says when this happens; earlier approvals stay
 saved in the run's `reviews/` folder.
-On narrow screens the track scrolls horizontally to follow the baton; all six stage
-buttons remain available below it. Your system's reduced-motion setting disables baton
-travel and pulsing while retaining the current position and written status. No sounds,
-external fonts, images, or animation libraries are loaded.
+The six legs under the track are also the stage buttons. Select one to inspect its work;
+this never moves the baton. All six fit on a phone without sideways scrolling. Your system's
+reduced-motion setting disables baton travel and pulsing while retaining the current position
+and written status. No sounds, external fonts, images, or animation libraries are loaded.
+
+## Find your way around
+
+- **Runs** are listed in the sidebar under **On the track**, **Waiting for you**, and
+  **Finished**. Switch between **Research** and **Demos & replays**, or search by question.
+  A search covers every run. On a phone, **Runs** opens the list.
+- **The stage panel** has **Overview**, **Artifacts**, and, when the run is complete,
+  **Report**. The review buttons stay at the bottom of the window while work is pending,
+  except on very small or short screens.
+- **The side column** holds the scoreboard (usable sources, evidence records, and requests
+  used against their caps), **Review activity**, and **Run details** with the run ID, model,
+  tokens, generation, and runtime. It moves below the stage panel on narrower windows.
+- **Appearance**, at the foot of the sidebar, offers **Match system**, **Light**, and **Dark**.
+  The choice is saved in this browser.
+- **How the relay works** opens a five-step guide. Use **Next**, **Back**, or the arrow keys.
+
+The visual and wording rules are in the [design system](design-system.md).
 
 For front-end state regression checks, run `node --test tests/test_relay.cjs`.
 The pytest suite runs these checks automatically when Node is available; Node is not
@@ -61,9 +78,11 @@ Existing runs retain their saved settings.
 1. Choose **Try demo** under **LangGraph + ICM**. Leave the review checkbox selected.
    A new run appears in the sidebar and pauses at Scope. Its banner identifies it as
    scripted; the fixture cannot answer a new question through fresh research.
-2. Inspect Scope's subquestions, queries, and selection criteria. Open **plan.json ·
-   editable**, choose **Edit handoff**, and change the scoped question or a subquestion.
-   Choose **Validate & save**. An invalid record is rejected and the original restored.
+2. Inspect Scope's subquestions, queries, and selection criteria. Choose **Edit handoff**
+   and change the scoped question or a subquestion in the form, then **Validate & save**.
+   An invalid record is rejected, the saved original stays, and your typing is kept so you
+   can correct it. Scope and Evidence have forms; **Edit as JSON** opens the file itself.
+   Other handoffs open as text.
 3. Choose **Approve & pass baton**. The review controls stay at the bottom of the window on
    long handoffs. Discover shows each selected and reserve source with its search snippet.
    Snippets remain discovery metadata; the next stage fetches and extracts the source text.
@@ -80,7 +99,9 @@ Existing runs retain their saved settings.
 5. Approve Read. Evidence shows each claim, its kind, source ID, segment, exact excerpt,
    explanation, and remaining gaps. Open `evidence.json` to inspect the validated record.
    **Quote found in source · claim not checked** means only that the quoted words appear in
-   the cited passage. Compare each claim with its quote yourself.
+   the cited passage. Claim and quote sit side by side so you can compare them yourself.
+   To change the records, choose **Edit handoff**. The form can reword a claim, pick a
+   different saved passage, and remove or add records.
 6. Approve Evidence. The draft appears on its review page; select a marker such as `[E1]` to
    compare that sentence with its evidence. Approve it to reach Verify. Verify combines
    deterministic citation checks and advisory semantic review. Approve Verify to finish.
@@ -138,7 +159,7 @@ limited coverage** and enter a reason. It is disabled only when no source has re
 The decision is tied to the current source content; changing the handoff requires review
 again. Counts and distinct origins do not prove relevance, independence, or truth.
 
-Older runs show **Version-pinned run** and **Create guarded copy**. Their original runtime
+Older runs explain that they use their original runtime and offer **Create guarded copy**. Their original runtime
 and files remain available for resume/replay. A guarded copy inherits the approved Scope,
 records that provenance, and reuses matching saved responses. New counters start at zero
 because it is a separate run. Review the proposed limits, create the copy, then inspect
@@ -317,8 +338,8 @@ live APIs. Some sandboxes require permission to bind the temporary localhost tes
 Browser acceptance: create a guided demo; edit/save/approve Scope; advance through all
 six stages; inspect a report citation and source; replay; run the other demo automatically;
 open the architecture guide; inspect an existing live run without advancing it; verify
-the narrow-screen layout. Full live end-to-end dashboard validation remains unverified
-until explicitly selected and completed with the configured accounts.
+the narrow-screen layout and both appearances. Live runs have since been completed through the dashboard; see the
+[validation record](validation.md) for what they do and don't show.
 
 The [source guardrail record](source-guardrails-validation.json) covers replacement, coverage,
 upload, and compatibility checks. The earlier [validation record](dashboard-validation.json) captures the completed offline and
@@ -326,7 +347,7 @@ browser checks, local demo IDs, and unchanged live-run hashes.
 
 ## Automatic reports in new runs
 
-Every new run displays **STRUCTURED REPORT**. Evidence selects saved passage IDs, so
+Every new run shows **Structured report** under **Run details**. Evidence selects saved passage IDs, so
 Python copies exact quotations and keeps previously approved records during follow-up.
 Draft uses structured fields; Python renders the main claim, supporting paragraphs,
 conclusion, references, and source trail. No separate editorial revision is needed.

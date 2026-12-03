@@ -1,10 +1,12 @@
 # Research Relay
 
 **Pass the evidence.** Research Relay turns a question into a cited report in six stages.
-It pauses after each one so you can check, edit, and approve the work before it moves on.
+By default, it pauses after each one so you can check, edit, and approve the work before
+it moves on. Automatic progression is optional.
 
-It runs on your own computer, through a dashboard or the command line. Every finding in a
-report links back to an exact quote and the saved source it came from.
+It runs on your own computer, through a dashboard or the command line. Report paragraphs
+carry evidence citations that link to saved quotations and source text. Whether those
+quotations support every claim still needs review.
 
 - **LangGraph** decides which stage runs next, where to pause, and how to resume.
 - **Interpretable Context Methodology (ICM)** decides what each stage reads and which files
@@ -22,16 +24,17 @@ This is a learning project and a working prototype, not a finished research prod
 
 ## Quick start: no keys needed
 
-You need Python 3.11 and [uv](https://docs.astral.sh/uv/). From the project folder:
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11. The setup below selects
+**Python 3.11.8** to match the saved examples. From the project folder:
 
 ```sh
-uv sync --locked --no-editable
+uv sync --python 3.11.8 --locked --no-editable
 uv run --no-editable python dashboard/server.py
 ```
 
 Open **http://127.0.0.1:8765** and choose **Try demo**. The demos use the real workflow with
 scripted answers and made-up sources. They need no accounts and make no outside calls, but
-they can't research a new question. The first install downloads packages.
+they can't research a new question. The first install may download Python and packages.
 
 To use the command line instead:
 
@@ -50,15 +53,21 @@ to skip the pauses.
 A gold baton on a running track shows which stage has the work. At each pause you can:
 
 1. **Read** the stage's output: the plan, sources, extracted text, evidence, draft, or audit.
-2. **Edit** it with **Edit handoff**, then **Validate & save**. Invalid edits are rejected.
-3. **Approve** it with **Approve & pass baton**. The next stage uses your edited files.
+2. **Edit** the current editable handoff with **Edit handoff**, then **Validate & save**.
+   Scope and Evidence open as forms, with **Edit as JSON** for the file itself.
+   Schema and mechanical checks reject invalid edits; they do not establish factual accuracy.
+3. **Approve** it with **Approve & pass baton** (**Approve & finish** at Verify). The next
+   stage uses the saved handoff. After the pass, the dashboard scrolls to the next review
+   or error unless you take control of scrolling.
 
 The baton can go back. If sources are too thin or the evidence has gaps, the run can return
 to Discover for another lap, and the track says so.
 
-Uncheck **Pause for my review at each stage** to run automatically. It still stops if there
-are too few usable sources. Saved runs stay in the sidebar, and you can close the dashboard
-at a review and continue later.
+Uncheck **Pause for my review at each stage** to run automatically. Insufficient source
+coverage still pauses at Read: find replacements, add a document, or accept limited
+coverage with a reason. Without any readable source text, Evidence cannot proceed.
+Saved runs stay in the sidebar, and you can close the dashboard at a review and continue later.
+The pages work on a phone-sized window and follow your light or dark setting.
 
 The dashboard is for one person on one computer. API keys stay on the local server. See the
 [dashboard guide](docs/dashboard.md) for a full walkthrough and troubleshooting.
@@ -69,8 +78,8 @@ The dashboard is for one person on one computer. API keys stay on the local serv
 flowchart LR
     A[Scope] --> B[Discover]
     B --> C[Read]
-    C -->|Enough sources, or limits accepted| D[Evidence]
-    C -->|Too few sources: one retry| B
+    C -->|Enough sources, or limited coverage accepted| D[Evidence]
+    C -->|One reviewed source-recovery round| B
     D --> E[Draft]
     E --> F[Verify]
     F --> G[Report]
@@ -96,9 +105,9 @@ Both return loops share the run's request limits. Gaps that remain are listed in
 | Where it lives | `src/research_pipeline/engine.py` | `IDENTITY.md`, `CONTEXT.md`, `stages/`, `references/` |
 | What it saves | Checkpoints, so a run can resume | Readable files, so a person can review |
 
-Each stage has a contract, `stages/<stage>/CONTEXT.md`. Its Inputs table is live
-configuration: the program reads it to decide what goes into that stage's prompt. At each
-approval, the program validates the files, records their hashes, and saves a snapshot.
+Each stage has a contract, `stages/<stage>/CONTEXT.md`. The program uses its Inputs table
+to decide what goes into that stage's prompt and saves the instruction bundle with the run
+for replay. At each approval, it validates the files, records their hashes, and saves a snapshot.
 
 This is a **hybrid**. The ICM paper proposes folders and files as an alternative to an
 orchestration framework for suitable step-by-step work. This project uses ICM's context
@@ -149,15 +158,18 @@ Default limits for a new run:
 | Output tokens per model reply | 4,000 |
 
 Retries count toward these limits; saved responses do not. They cap requests, not spending,
-so your provider's bill is the final word. The default model is `Qwen/Qwen3-32B:deepinfra`.
-Set `HF_MODEL_ID` and `HF_PROVIDER` in `.env` to change it. See
+so your provider's bill is the final word. The setup script defaults to
+`HF_MODEL_ID=Qwen/Qwen3-32B:deepinfra` and `HF_PROVIDER=auto`, preserving existing settings;
+the dashboard uses that profile unless overridden. Without those environment settings or
+CLI overrides, the command line uses `Qwen/Qwen3-32B` with provider `cerebras`. See
 [live setup](docs/live-setup.md) for permissions, billing, and recovery.
 
 ## What to trust
 
-**A verified citation means the quote is real, not that the claim is true.** Python checks
-that each quote appears exactly in the approved source text. It can't tell whether the quote
-supports the claim, or whether the source is reliable. That is your job at each review.
+**Citation checks confirm a match in approved saved text, not that a claim is true.**
+Python checks evidence IDs and exact excerpts. Citations attach to paragraphs; the current
+version does not check each sentence against its quotes. The model's semantic review is
+advisory. Check whether the original source supports the claim and is reliable yourself.
 
 Known weaknesses in the current version:
 
@@ -186,24 +198,38 @@ Each run keeps its requests, responses, and your approved edits in `runs/<run-id
 
 ```sh
 uv run --no-editable research replay RUN_ID
-uv run --no-editable research rerun RUN_ID --from 04
-uv run --no-editable research upgrade RUN_ID
 ```
 
 - **Replay** rebuilds a finished run from saved responses only. It never calls outside
   services, and it stops if a response is missing or the code or packages don't match.
-- **Rerun** regenerates one stage and everything after it, and archives the earlier output.
-  It can make paid calls on a live run, so load your keys with `--env-file .env`.
-- **Upgrade** copies an older run into the current version and keeps its approved Scope.
+- **Rerun** archives the selected stage's previous outputs and invalidates downstream work.
+  It regenerates that stage and pauses for review by default; approve later stages to
+  rebuild the rest.
+- **Upgrade** creates a new run with the current runtime, inherits an approved Scope, and
+  starts at Discover. The source run is preserved. It also works on current-version runs.
+
+Rerun and upgrade can make paid calls when the source run is live. Load your keys for either:
+
+```sh
+uv run --env-file .env --no-editable research rerun RUN_ID --from 04
+uv run --env-file .env --no-editable research upgrade RUN_ID
+```
+
+For demo runs, omit `--env-file .env`. Rerun and upgrade require an original demo/live run;
+replay copies are frozen and cannot be used for either action.
 
 Two finished examples are included: [architecture](examples/architecture/report.md) and
 [urban trees](examples/urban-trees/report.md). Both use made-up sources and were prepared
-with assistant automation. They show how the workflow behaves, not real findings. To check
-that they rebuild byte for byte:
+with assistant automation. They were refreshed on 2 December with the current schema-4
+runtime, structured reports, coverage records, and `traceability.json`. The architecture
+walkthrough includes Scope and Evidence review edits. See the [example notes](examples/README.md)
+for run IDs and provenance. These demonstrate the workflow, not real research findings.
+To check that they rebuild byte for byte:
 
 ```sh
-uv run --no-editable python scripts/replay_example.py architecture
-uv run --no-editable python scripts/replay_example.py urban-trees
+uv sync --python 3.11.8 --locked --no-editable
+uv run --python 3.11.8 --no-editable python scripts/replay_example.py architecture
+uv run --python 3.11.8 --no-editable python scripts/replay_example.py urban-trees
 ```
 
 They were recorded with Python 3.11.8. See the [example notes](examples/README.md).
@@ -212,11 +238,12 @@ They were recorded with Python 3.11.8. See the [example notes](examples/README.m
 
 As of 2 December 2026:
 
-- **Tests:** 172 Python tests and 25 dashboard progress tests pass. They use no keys and make
-  no paid calls.
-- **Live runs:** five have finished, two of them on the current version (schema 4).
-- **Quality:** not yet measured. In one schema 4 run, 8 of 9 approvals needed edits. In the
-  other, all 9 were approved without edits, and its report has not been independently checked.
+- **Tests:** 172 pytest checks and 25 Node dashboard progress checks passed. They run without
+  credentials or live API calls; pytest also runs the Node checks when Node is installed.
+- **Local live runs:** five have finished, two on the current version (schema 4). Their
+  private run directories are not included in the repository; see the [validation record](docs/validation.md).
+- **Quality:** not yet measured. In one schema 4 run, 8 of 9 approvals recorded handoff edits.
+  In the other, all 9 were approved without edits; no independent report assessment is recorded.
 - **Next:** the fixes in the [core fixes plan](docs/core-fixes-plan.md). Steps 0 to 3 are built.
   Step 4, checking each draft sentence against its evidence, is not started.
 
@@ -232,11 +259,11 @@ assignment is still to be written.
 | Use the specified search engine | SerpApi Google Search, used in live runs | [Source guardrails](docs/source-guardrails.md) |
 | Use the attached ICM paper | Layered context, stage contracts, and editable handoffs | [Paper notes](docs/icm-paper-notes.md) |
 | Make it reproducible | Locked packages, hashes, saved responses, and strict replay | [Replay](#replay-and-rerun) |
-| Support different topics | The same workflow for any text question, with two demo topics | [Examples](examples/README.md) |
+| Support different topics | New text questions in live mode; two scripted topics in demo mode | [Examples](examples/README.md) |
 | Prioritize learning and documentation | Guided exercises, glossary, decision log, and rubric | [Documentation](#documentation) |
 
-ICM covers the assignment's ICM/Obsidian/Graphify choice. Reports are plain Markdown and
-also open in Obsidian. Graphify is not used.
+This project implements ICM. Reports are plain Markdown and also open in Obsidian;
+Graphify is not used. Confirm that this satisfies the original assignment's requested choice.
 
 ## Development
 
@@ -248,7 +275,8 @@ uv run --no-editable python scripts/check_submission.py
 ```
 
 Node is optional. `check_submission.py` runs the tests and lint, completes both demos, and
-checks replay without live calls. It adds demo and replay runs to your `runs/` folder.
+checks their replay without live calls. It writes `.checks/submission.json` and adds demo
+and replay runs to `runs/`. Use the commands above to check the published examples separately.
 
 - **After editing Python in `src/`, rebuild** before using the CLI or dashboard:
 
@@ -260,8 +288,9 @@ checks replay without live calls. It adds demo and replay runs to your `runs/` f
   They can't resume, rerun, or replay unless the outgoing version is first saved under
   `legacy/`. Versions 1 to 3 are saved there; the current one is not yet. Read
   [CLAUDE.md](CLAUDE.md) first.
-- **Dashboard changes don't affect saved runs**, because `dashboard/` is separate.
-- **Never commit** `.env`, API keys, or anything in `runs/`. Git ignores `.env` and `runs/`. That also means
+- **Dashboard files are outside the runtime implementation hash.** UI-only edits do not
+  invalidate recorded runs; changes to runtime code need the version-preservation step above.
+- **Never commit** `.env`, API keys, or anything in `runs/`. Git ignores `.env` and `runs/`.
   Git does not back up your research, so keep a separate copy of `runs/`.
 
 | Folder | Contents |
@@ -284,7 +313,7 @@ The display name is Research Relay. The command is still `research` and the pack
 | Learn the project step by step | [Learning guide](docs/learning-guide.md), [glossary](docs/glossary.md), [learning journal](docs/learning-journal.md) |
 | Present it to a mentor | [Mentor walkthrough](docs/mentor-walkthrough.md), [submission guide](docs/submission-guide.md) |
 | Use it day to day | [Dashboard guide](docs/dashboard.md), [operations](docs/operations.md), [live setup](docs/live-setup.md) |
-| Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [ICM paper notes](docs/icm-paper-notes.md) |
+| Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [design system](docs/design-system.md), [ICM paper notes](docs/icm-paper-notes.md) |
 | Judge a report | [Evaluation rubric](docs/evaluation.md), [report quality](docs/report-quality.md), [source guardrails](docs/source-guardrails.md) |
 | See what was tested and what went wrong | [Validation record](docs/validation.md), [Evidence failure](docs/evidence-debug.md), [quotation review](docs/evidence-review.md), [follow-up evidence](docs/followup-evidence.md) |
 | See what comes next | [Core fixes plan](docs/core-fixes-plan.md) |

@@ -1,5 +1,72 @@
 # Validation record
 
+## Current state, 2 December 2026
+
+These checks cover the current version (schema 4) with Python 3.11.8 and the locked packages.
+
+| Check | Result |
+| --- | --- |
+| Python tests | 172 passed |
+| Dashboard progress tests (Node) | 25 passed |
+| Ruff | Passed |
+| Submission check | Passed: both demos completed and replayed byte for byte, with no external requests |
+| Published examples | Refreshed with schema 4; both replayed byte for byte, with no external requests |
+| Older runs | 13 finished runs from schemas 1 to 4, five of them live, replayed offline with identical reports |
+| Clean rebuild of the Python environment | All 70 package versions matched the previous environment |
+| Live runs | Five finished, two of them on schema 4 |
+| Dashboard in a browser | Demo approvals on desktop, the phone layout, and keyboard focus on a run page |
+
+Both finished schema 4 live runs stayed within their limits, included one evidence follow-up,
+and ended with no mechanical citation errors:
+
+| Run | Model requests (max 8) | Searches (max 5) | Downloads (max 8) | Approvals | Approvals with edits |
+| --- | --- | --- | --- | --- | --- |
+| First | 5 | 5 | 5 | 9 | 8 |
+| Second | 5 | 5 | 8 | 9 | 0 |
+
+**What this does not show:**
+
+- **Research quality.** It has not been measured. No errors in the mechanical checks means the
+  quotes exist in the sources, not that the claims follow from them.
+- **The second run's accuracy.** It was approved without edits, and nobody has independently
+  checked its report. The first run's problems are in the [core fixes plan](core-fixes-plan.md).
+- **Some dashboard states in real use.** The backward baton trip, a failed stage, reduced
+  motion, and live timing were checked with altered page data or a forced setting. Screen
+  readers were not tested.
+
+The submission check record is `.checks/submission.json`, which Git ignores. Run the commands
+under [Submitted examples](#submitted-examples) to repeat these checks. The submission check
+adds demo and replay runs to your `runs/` folder.
+
+### Refreshed saved walkthroughs
+
+On 2 December, the schema-1 published examples were replaced with new schema-4,
+`structured-v1` fixture runs:
+
+| Example | Run ID | Review gates | Edited gates |
+| --- | --- | --- | --- |
+| Architecture | `2026-12-02-a927bd78ea` | 6 | Scope and Evidence |
+| Urban trees | `2026-12-02-991368af17` | 6 | None; automatic approval |
+
+Both now include structured reports, references, evidence trails, Read coverage,
+passage selections, structured draft composition, and `traceability.json`. The architecture
+edit keeps the original quote and identifiers while attributing E1 to its teaching note;
+the approved wording reaches the report. Tests, lint, and replay passed before publication.
+The published copies were then replayed separately to verify the exported artifacts.
+See the [machine-readable refresh record](walkthrough-refresh-validation.json).
+
+All generation, edits, and approvals were performed through assistant automation using
+synthetic fixtures, with zero external requests. The recorded semantic review explicitly
+states that no model evaluated support. These runs demonstrate current workflow mechanics,
+not independent human rehearsal, fresh research, or research quality. Dated descriptions
+below refer to the original publication, not these refreshed files.
+
+## Earlier checks
+
+Everything below is the original dated record, kept as written. Test counts and statements
+such as "not yet generated" or "unverified" describe the version and date they were written
+for. The section above is current.
+
 Revalidated locally on 1 December 2026 using Python 3.11.8 and the included uv lockfile.
 The original implementation checks were performed on 23 November; the table below records
 the submission preparation checks and retained document-ingestion evidence.
@@ -31,6 +98,9 @@ Scope gate: ICM was mischaracterized as policy enforcement, and source domains w
 unverified. This is not a controlled evaluation of model quality or scientific validity.
 
 ## Submitted examples
+
+Historical publication details follow. The linked example paths now contain the schema-4
+refresh described above; the November dates describe their previous versions.
 
 - [Architecture walkthrough](../examples/architecture/report.md), completed on 30 November
   from the saved 25 November run. Both scope and evidence edits are captured in review hashes.

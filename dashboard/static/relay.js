@@ -45,8 +45,7 @@ const ResearchRelay = (() => {
   }
   function presentation(previous, next, reducedMotion = false) {
     const pass = handoff(previous, next);
-    const opening = !previous || previous.runId !== next.runId;
-    return {pass, animate: Boolean(pass) && !reducedMotion, scroll: opening || Boolean(pass)};
+    return {pass, animate: Boolean(pass) && !reducedMotion};
   }
   return {describe, handoff, presentation};
 })();
