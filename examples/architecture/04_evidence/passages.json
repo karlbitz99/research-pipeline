@@ -1,0 +1,50 @@
+{
+  "sources": [
+    {
+      "source_id": "Sb2eb14b2b7e6",
+      "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+      "host": "example.org",
+      "passages": [
+        [
+          "P9276aeabd3551fa8",
+          "SYNTHETIC TEACHING SOURCE. This is an authored summary for exercising the offline pipeline."
+        ],
+        [
+          "P0fb9f09911235564",
+          "LangGraph models execution as state, nodes, and edges. Checkpointers preserve execution state between invocations."
+        ],
+        [
+          "P7e7f55efa081da3a",
+          "An interrupt pauses execution for outside input. Resuming restarts the interrupted node, so completed generation belongs in a separate node."
+        ],
+        [
+          "P2a275c2542e798b7",
+          "Using LangGraph with ICM is a hybrid design choice. Folder contracts organize context while the graph controls routing and recovery."
+        ]
+      ]
+    },
+    {
+      "source_id": "Sdace017957e6",
+      "title": "Authored teaching note: ICM (not a retrieved paper)",
+      "host": "example.org",
+      "passages": [
+        [
+          "P95737566edfe19f1",
+          "SYNTHETIC TEACHING SOURCE. This authored note summarizes ideas for an offline software demonstration; it is not a retrieved copy of the paper."
+        ],
+        [
+          "Pf4179c7664f91d2f",
+          "ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs."
+        ],
+        [
+          "Pd479d1e1e39287d9",
+          "Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them."
+        ],
+        [
+          "P7abbb74d949a9273",
+          "The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models."
+        ]
+      ]
+    }
+  ]
+}

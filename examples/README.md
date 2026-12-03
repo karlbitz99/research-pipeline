@@ -4,13 +4,26 @@ These are completed **offline fixture runs**, not fresh research. Architecture s
 are authored teaching notes; urban-tree observations are fictional. No API keys or
 user-uploaded documents are included. The raw files contain only those synthetic sources.
 
-| Example | What it demonstrates |
-| --- | --- |
-| [Architecture report](architecture/report.md) | The architecture workflow and its review snapshots; the manifest identifies edited gates |
-| [Urban-tree report](urban-trees/report.md) | The same workflow on a second topic, with inference/conflict labels |
+Both examples were regenerated on **2 December 2026** with the current **schema-4** runtime
+and `structured-v1` reports. Source content and source dates remain synthetic fixture metadata.
+
+| Example | Saved run | What it demonstrates |
+| --- | --- | --- |
+| [Architecture report](architecture/report.md) | `2026-12-02-a927bd78ea` | Six review gates, with edits at Scope and Evidence carried into the report |
+| [Urban-tree report](urban-trees/report.md) | `2026-12-02-991368af17` | Automatic progression through the same six gates, with fictional findings and inference/conflict labels |
 
 The submitted examples were prepared through assistant automation. Their review snapshots
 demonstrate the interface; they do not document an independent rehearsal by the project owner.
+
+The architecture Scope edit distinguishes ICM's responsibilities from LangGraph's. Evidence
+E1 attributes its claim to the authored teaching note while retaining the exact quotation,
+source ID, and segment ID. The approved wording appears in the draft and final report.
+
+Each refreshed example includes a main claim, supporting analysis, conclusion, references,
+and evidence trail, plus `03_read/coverage.json`, `04_evidence/passages.json`,
+`05_draft/composition.json`, and `traceability.json`. The audit retains its warning that
+semantic quality and live integrations have not been evaluated by this scripted run.
+See the [refresh verification record](../docs/walkthrough-refresh-validation.json).
 
 Run a saved example with the original Python version and locked dependencies:
 
@@ -28,3 +41,20 @@ external request usage is zero. A mismatch stops with an explanation.
 The examples include prompts, responses, authoritative handoffs, evidence, audits,
 review snapshots, content hashes, and dependency information. SQLite checkpoint files
 are omitted; replay creates new checkpoints rather than copying machine-specific state.
+Review snapshots preserve the exact reviewed bytes, including links relative to the original
+stage directory. Use `report.md` or the active stage files to navigate the evidence trail.
+
+## Refresh after runtime improvements
+
+Generate new demo runs with the current runtime, then replace both saved examples with:
+
+```sh
+uv run --python 3.11.8 --no-editable python scripts/check_submission.py --publish-examples
+```
+
+This runs tests and lint, generates both topics with automatic approval, checks replay,
+and replaces `examples/architecture/` and `examples/urban-trees/` with synthetic artifacts.
+To retain a review-edit demonstration, first complete a guided architecture demo with your
+edits, then add `--architecture-run RUN_ID` to that command. The reviewed run must use
+the `architecture` fixture and contain no local input documents. Replaying an existing
+example continues to use its recorded runtime and reviews.

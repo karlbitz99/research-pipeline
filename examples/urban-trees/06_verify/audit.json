@@ -10,10 +10,12 @@
       }
     ]
   },
-  "citation_count": 4,
+  "citation_count": 7,
   "evidence_count": 4,
   "limitations": [
     "Real studies, measurement methods, weather conditions, and quantitative effect estimates are needed before answering the scientific question.",
+    "Scripted fixture: origin diversity and real research quality are not evaluated.",
+    "Source-count and origin checks are baselines; relevance and evidential support require review.",
     "Scripted offline fixture with synthetic teaching sources; no fresh research."
   ]
 }

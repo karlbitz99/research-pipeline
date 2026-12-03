@@ -1,31 +1,63 @@
 {
   "sources": [
     {
-      "id": "Sdace017957e6",
-      "title": "Authored teaching note: ICM (not a retrieved paper)",
-      "kind": "web",
-      "location": "https://example.org/fixtures/icm-teaching-note",
-      "snippet": "Synthetic discovery metadata; not evidence.",
-      "status": "read",
-      "retrieved_at": "2026-11-23T00:00:00+00:00",
-      "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
-      "note": ""
-    },
-    {
       "id": "Sb2eb14b2b7e6",
       "title": "Authored teaching note: LangGraph (not retrieved documentation)",
       "kind": "web",
       "location": "https://example.org/fixtures/langgraph-teaching-note",
-      "snippet": "Synthetic discovery metadata; not evidence.",
+      "snippet": "Synthetic discovery metadata for Authored teaching note: LangGraph (not retrieved documentation); not evidence.",
       "status": "read",
       "retrieved_at": "2026-11-23T00:00:00+00:00",
       "content_sha256": "cd1877d2154c43957ac1140deee972b5e2da1c513efe9ff861680d3b2a3f61e8",
-      "note": ""
+      "note": "",
+      "discovery_queries": [
+        "ICM interpretable context methodology folder architecture",
+        "LangGraph persistence human review documentation"
+      ],
+      "rank_reason": "Lexical relevance 1; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 4,
+      "selected_segments": 4,
+      "text_sha256": "35b5969d7ea31f07c414b2be790d247670365528c1a3af36a2d0b8b9e5081814",
+      "duplicate_of": null,
+      "prose_chars": 340,
+      "quality": "ok",
+      "pinned_segments": []
+    },
+    {
+      "id": "Sdace017957e6",
+      "title": "Authored teaching note: ICM (not a retrieved paper)",
+      "kind": "web",
+      "location": "https://example.org/fixtures/icm-teaching-note",
+      "snippet": "Synthetic discovery metadata for Authored teaching note: ICM (not a retrieved paper); not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
+      "note": "",
+      "discovery_queries": [
+        "ICM interpretable context methodology folder architecture",
+        "LangGraph persistence human review documentation"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 4,
+      "selected_segments": 4,
+      "text_sha256": "6b3ced974794817dcbdebda89fc91a371d5f498ff6df66b83698c753a1568f51",
+      "duplicate_of": null,
+      "prose_chars": 476,
+      "quality": "ok",
+      "pinned_segments": []
     }
   ],
   "queries": [
     "ICM interpretable context methodology folder architecture",
     "LangGraph persistence human review documentation"
   ],
-  "notes": []
+  "notes": [],
+  "candidates": [],
+  "replacements": []
 }

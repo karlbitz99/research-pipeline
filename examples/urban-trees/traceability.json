@@ -1,0 +1,266 @@
+{
+  "format": "structured-v1",
+  "citations": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "claim": "The first fictional observation describes a cooler shaded surface at one time and place.",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b2",
+      "excerpt": "In this fictional example, a shaded pavement measurement was cooler than a nearby sunlit pavement measurement during one afternoon.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Se734fa81928b",
+        "title": "Fictional teaching observation A — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-a",
+        "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
+        "note": "",
+        "discovery_queries": [
+          "urban trees summer street temperature shade measurements",
+          "urban tree cooling air surface temperature limitations"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 3,
+        "selected_segments": 3,
+        "text_sha256": "ad0c7fd5ac122e6760deb670bc111ac5ab19d2cf54432e4ca7e64bf79a377dc4",
+        "duplicate_of": null,
+        "prose_chars": 350,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b2",
+      "source_path": "03_read/texts/Se734fa81928b.md"
+    },
+    {
+      "id": "E2",
+      "claim": "The first fictional observation cannot establish an air-temperature effect or isolate the role of trees.",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b3",
+      "excerpt": "The fictional observers measured surface temperature, not air temperature, and did not control for differences in pavement material.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Se734fa81928b",
+        "title": "Fictional teaching observation A — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-a",
+        "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
+        "note": "",
+        "discovery_queries": [
+          "urban trees summer street temperature shade measurements",
+          "urban tree cooling air surface temperature limitations"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 3,
+        "selected_segments": 3,
+        "text_sha256": "ad0c7fd5ac122e6760deb670bc111ac5ab19d2cf54432e4ca7e64bf79a377dc4",
+        "duplicate_of": null,
+        "prose_chars": 350,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b3",
+      "source_path": "03_read/texts/Se734fa81928b.md"
+    },
+    {
+      "id": "E3",
+      "claim": "The second fictional observation reports no clear air-temperature difference.",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b2",
+      "excerpt": "In this second fictional example, the observers did not detect a clear air-temperature difference at their two street sensors.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "S8c36a7864661",
+        "title": "Fictional teaching observation B — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-b",
+        "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
+        "note": "",
+        "discovery_queries": [
+          "urban trees summer street temperature shade measurements",
+          "urban tree cooling air surface temperature limitations"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 3,
+        "selected_segments": 3,
+        "text_sha256": "4a7e9249b7726bd09cfe3ee49ae8e457684f5c7b4ded6ca7283e6d06f2d1f10e",
+        "duplicate_of": null,
+        "prose_chars": 317,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b2",
+      "source_path": "03_read/texts/S8c36a7864661.md"
+    },
+    {
+      "id": "E4",
+      "claim": "The apparent contrast requires attention to measurement type; these examples do not establish a general cooling estimate.",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b3",
+      "excerpt": "The two fictional examples use different temperature measurements and cannot establish a general effect size for urban trees.",
+      "kind": "conflict",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "S8c36a7864661",
+        "title": "Fictional teaching observation B — no real experiment",
+        "kind": "web",
+        "location": "https://example.org/fixtures/fictional-street-observation-b",
+        "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
+        "note": "",
+        "discovery_queries": [
+          "urban trees summer street temperature shade measurements",
+          "urban tree cooling air surface temperature limitations"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 3,
+        "selected_segments": 3,
+        "text_sha256": "4a7e9249b7726bd09cfe3ee49ae8e457684f5c7b4ded6ca7283e6d06f2d1f10e",
+        "duplicate_of": null,
+        "prose_chars": 317,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b3",
+      "source_path": "03_read/texts/S8c36a7864661.md"
+    }
+  ],
+  "sources": [
+    {
+      "id": "Se734fa81928b",
+      "title": "Fictional teaching observation A — no real experiment",
+      "kind": "web",
+      "location": "https://example.org/fixtures/fictional-street-observation-a",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 3,
+      "selected_segments": 3,
+      "text_sha256": "ad0c7fd5ac122e6760deb670bc111ac5ab19d2cf54432e4ca7e64bf79a377dc4",
+      "duplicate_of": null,
+      "prose_chars": 350,
+      "quality": "ok",
+      "pinned_segments": []
+    },
+    {
+      "id": "S8c36a7864661",
+      "title": "Fictional teaching observation B — no real experiment",
+      "kind": "web",
+      "location": "https://example.org/fixtures/fictional-street-observation-b",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 3,
+      "selected_segments": 3,
+      "text_sha256": "4a7e9249b7726bd09cfe3ee49ae8e457684f5c7b4ded6ca7283e6d06f2d1f10e",
+      "duplicate_of": null,
+      "prose_chars": 317,
+      "quality": "ok",
+      "pinned_segments": []
+    }
+  ],
+  "narrative_sha256": "d911cad8b8c180dd6dd48022cf0b406117470bc13c17247b9be300f206eff6d1",
+  "scope": "Exact provenance is mechanically checked; semantic support requires review.",
+  "claims": [
+    {
+      "section": "Main claim",
+      "paragraph": "The selected synthetic teaching evidence illustrates: The first fictional observation describes a cooler shaded surface at one time and place. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: The first fictional observation describes a cooler shaded surface at one time and place. Scripted teaching interpretation; requires human review. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Inference: The first fictional observation cannot establish an air-temperature effect or isolate the role of trees. Scripted teaching interpretation; requires human review. [E2]",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: The second fictional observation reports no clear air-temperature difference. Scripted teaching interpretation; requires human review. [E3]",
+      "evidence_ids": [
+        "E3"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Conflict: The apparent contrast requires attention to measurement type; these examples do not establish a general cooling estimate. Scripted teaching interpretation; requires human review. [E4]",
+      "evidence_ids": [
+        "E4"
+      ]
+    },
+    {
+      "section": "Disagreements",
+      "paragraph": "The apparent contrast requires attention to measurement type; these examples do not establish a general cooling estimate. [E4]",
+      "evidence_ids": [
+        "E4"
+      ]
+    },
+    {
+      "section": "Conclusion",
+      "paragraph": "This scripted example illustrates a qualified synthesis: The first fictional observation describes a cooler shaded surface at one time and place. It does not establish fresh research findings. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    }
+  ]
+}

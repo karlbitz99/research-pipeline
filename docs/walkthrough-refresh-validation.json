@@ -1,0 +1,121 @@
+{
+  "validated_at": "2026-12-02T21:56:46.649198+00:00",
+  "implementation_sha256": "d1ec6b3c6cbeb0d8dbadc17e5f21b337084a5cb24311e0f876de4ad4fee5c9a5",
+  "python": "3.11.8",
+  "commands": [
+    {
+      "command": "python -m pytest",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m ruff check .",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m research_pipeline.cli demo --topic urban-trees --auto-approve",
+      "exit_code": 0
+    }
+  ],
+  "examples": [
+    {
+      "topic": "architecture",
+      "run_id": "2026-12-02-a927bd78ea",
+      "replay_run_id": "2026-12-02-replay-63159d76",
+      "status": "complete",
+      "report_sha256": "d82a6726ce49829732baf8003cd245dd03166dbcbfd25293df8cd11b7785c0ed",
+      "review_gates": 6,
+      "edited_gates": [
+        "01_scope",
+        "04_evidence"
+      ],
+      "identical_replay": true,
+      "external_requests": 0
+    },
+    {
+      "topic": "urban-trees",
+      "run_id": "2026-12-02-991368af17",
+      "replay_run_id": "2026-12-02-replay-4b952e50",
+      "status": "complete",
+      "report_sha256": "e3aeb1259c6d8d83b254b4a88470e75964e9a54e646d3293e6b536c8c4e03e7a",
+      "review_gates": 6,
+      "edited_gates": [],
+      "identical_replay": true,
+      "external_requests": 0
+    }
+  ],
+  "live_validation": "not performed by this offline check",
+  "pytest_passed": 172,
+  "node_progress_tests": {
+    "command": "node --test tests/test_relay.cjs",
+    "passed": 25,
+    "exit_code": 0
+  },
+  "published_examples": [
+    {
+      "topic": "architecture",
+      "run_id": "2026-12-02-a927bd78ea",
+      "schema_version": 4,
+      "report_format": "structured-v1",
+      "mode": "demo",
+      "status": "complete",
+      "review_gates": 6,
+      "edited_gates": [
+        "01_scope",
+        "04_evidence"
+      ],
+      "review_snapshot_files_verified": 9,
+      "report_sha256": "d82a6726ce49829732baf8003cd245dd03166dbcbfd25293df8cd11b7785c0ed",
+      "usable_sources": 2,
+      "target_sources": 2,
+      "evidence_records": 6,
+      "traceable_paragraphs": 8,
+      "mechanical_issues": [],
+      "external_requests": 0,
+      "published_replay_run_id": "2026-12-02-replay-2876581d",
+      "byte_identical_files": [
+        "report.md",
+        "traceability.json",
+        "01_scope/plan.json",
+        "04_evidence/evidence.json",
+        "05_draft/draft.md",
+        "05_draft/composition.json"
+      ]
+    },
+    {
+      "topic": "urban-trees",
+      "run_id": "2026-12-02-991368af17",
+      "schema_version": 4,
+      "report_format": "structured-v1",
+      "mode": "demo",
+      "status": "complete",
+      "review_gates": 6,
+      "edited_gates": [],
+      "review_snapshot_files_verified": 9,
+      "report_sha256": "e3aeb1259c6d8d83b254b4a88470e75964e9a54e646d3293e6b536c8c4e03e7a",
+      "usable_sources": 2,
+      "target_sources": 2,
+      "evidence_records": 4,
+      "traceable_paragraphs": 7,
+      "mechanical_issues": [],
+      "external_requests": 0,
+      "published_replay_run_id": "2026-12-02-replay-018664aa",
+      "byte_identical_files": [
+        "report.md",
+        "traceability.json",
+        "01_scope/plan.json",
+        "04_evidence/evidence.json",
+        "05_draft/draft.md",
+        "05_draft/composition.json"
+      ]
+    }
+  ],
+  "review_authorship": "Assistant automation; architecture Scope and Evidence edits, urban-tree automatic approval.",
+  "scope": "Synthetic fixture workflow and reproducibility only; no fresh research or independent quality assessment.",
+  "local_link_check": {
+    "documents": 24,
+    "local_links_and_anchors": 182,
+    "snapshot_links_checked_in_original_stage_context": 24,
+    "missing_targets": []
+  },
+  "snapshot_link_context": "Review snapshots preserve exact file bytes; relative links use the original stage location. Navigate via report.md or active stage artifacts."
+}

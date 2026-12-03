@@ -1,0 +1,68 @@
+{
+  "passages": [
+    {
+      "id": "P9276aeabd3551fa8",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b1",
+      "start": 0,
+      "end": 91,
+      "text": "SYNTHETIC TEACHING SOURCE. This is an authored summary for exercising the offline pipeline."
+    },
+    {
+      "id": "P0fb9f09911235564",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b2",
+      "start": 0,
+      "end": 114,
+      "text": "LangGraph models execution as state, nodes, and edges. Checkpointers preserve execution state between invocations."
+    },
+    {
+      "id": "P7e7f55efa081da3a",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b3",
+      "start": 0,
+      "end": 140,
+      "text": "An interrupt pauses execution for outside input. Resuming restarts the interrupted node, so completed generation belongs in a separate node."
+    },
+    {
+      "id": "P2a275c2542e798b7",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b4",
+      "start": 0,
+      "end": 132,
+      "text": "Using LangGraph with ICM is a hybrid design choice. Folder contracts organize context while the graph controls routing and recovery."
+    },
+    {
+      "id": "P95737566edfe19f1",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b1",
+      "start": 0,
+      "end": 142,
+      "text": "SYNTHETIC TEACHING SOURCE. This authored note summarizes ideas for an offline software demonstration; it is not a retrieved copy of the paper."
+    },
+    {
+      "id": "Pf4179c7664f91d2f",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b2",
+      "start": 0,
+      "end": 128,
+      "text": "ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs."
+    },
+    {
+      "id": "Pd479d1e1e39287d9",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b3",
+      "start": 0,
+      "end": 143,
+      "text": "Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them."
+    },
+    {
+      "id": "P7abbb74d949a9273",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b4",
+      "start": 0,
+      "end": 141,
+      "text": "The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models."
+    }
+  ]
+}

@@ -5,27 +5,59 @@
       "title": "Fictional teaching observation A — no real experiment",
       "kind": "web",
       "location": "https://example.org/fixtures/fictional-street-observation-a",
-      "snippet": "Synthetic discovery metadata; not evidence.",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence.",
       "status": "read",
       "retrieved_at": "2026-11-23T00:00:00+00:00",
       "content_sha256": "612318e92d41ab6ca39dc312de6b530b52038df990085ec5a48942c6320f27d1",
-      "note": ""
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 3,
+      "selected_segments": 3,
+      "text_sha256": "ad0c7fd5ac122e6760deb670bc111ac5ab19d2cf54432e4ca7e64bf79a377dc4",
+      "duplicate_of": null,
+      "prose_chars": 350,
+      "quality": "ok",
+      "pinned_segments": []
     },
     {
       "id": "S8c36a7864661",
       "title": "Fictional teaching observation B — no real experiment",
       "kind": "web",
       "location": "https://example.org/fixtures/fictional-street-observation-b",
-      "snippet": "Synthetic discovery metadata; not evidence.",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence.",
       "status": "read",
       "retrieved_at": "2026-11-23T00:00:00+00:00",
       "content_sha256": "b271fbabb699a63aaae8059957cb3e4259329958bdefdfd4d2947c9a05ea2966",
-      "note": ""
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 3,
+      "selected_segments": 3,
+      "text_sha256": "4a7e9249b7726bd09cfe3ee49ae8e457684f5c7b4ded6ca7283e6d06f2d1f10e",
+      "duplicate_of": null,
+      "prose_chars": 317,
+      "quality": "ok",
+      "pinned_segments": []
     }
   ],
   "queries": [
     "urban trees summer street temperature shade measurements",
     "urban tree cooling air surface temperature limitations"
   ],
-  "notes": []
+  "notes": [],
+  "candidates": [],
+  "replacements": []
 }

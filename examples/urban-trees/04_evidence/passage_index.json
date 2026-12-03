@@ -1,0 +1,52 @@
+{
+  "passages": [
+    {
+      "id": "P19cb48fb3eb80604",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b1",
+      "start": 0,
+      "end": 114,
+      "text": "SYNTHETIC TEACHING SOURCE. These fictional observations are for software testing; they are not scientific results."
+    },
+    {
+      "id": "P64fc0be1a029cfec",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b2",
+      "start": 0,
+      "end": 131,
+      "text": "In this fictional example, a shaded pavement measurement was cooler than a nearby sunlit pavement measurement during one afternoon."
+    },
+    {
+      "id": "Pe2be9b8b6322bcce",
+      "source_id": "Se734fa81928b",
+      "segment_id": "p1-b3",
+      "start": 0,
+      "end": 132,
+      "text": "The fictional observers measured surface temperature, not air temperature, and did not control for differences in pavement material."
+    },
+    {
+      "id": "Pa73ce5acc3ebeec1",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b1",
+      "start": 0,
+      "end": 93,
+      "text": "SYNTHETIC TEACHING SOURCE. This is a contrasting invented observation, not a published study."
+    },
+    {
+      "id": "P2aec42c23902e76a",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b2",
+      "start": 0,
+      "end": 126,
+      "text": "In this second fictional example, the observers did not detect a clear air-temperature difference at their two street sensors."
+    },
+    {
+      "id": "P950c8a80c349818a",
+      "source_id": "S8c36a7864661",
+      "segment_id": "p1-b3",
+      "start": 0,
+      "end": 125,
+      "text": "The two fictional examples use different temperature measurements and cannot establish a general effect size for urban trees."
+    }
+  ]
+}

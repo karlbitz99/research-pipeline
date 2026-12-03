@@ -1,0 +1,349 @@
+{
+  "format": "structured-v1",
+  "citations": [
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6"
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "claim": "The ICM teaching note describes explicit stage responsibilities through numbered folders and Markdown contracts.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b2",
+      "excerpt": "ICM organizes sequential work into numbered stage folders, with Markdown contracts that specify inputs, processing, and outputs.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation, reviewed to attribute the claim to the authored fixture rather than an independently read primary paper.",
+      "source": {
+        "id": "Sdace017957e6",
+        "title": "Authored teaching note: ICM (not a retrieved paper)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/icm-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: ICM (not a retrieved paper); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "6b3ced974794817dcbdebda89fc91a371d5f498ff6df66b83698c753a1568f51",
+        "duplicate_of": null,
+        "prose_chars": 476,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b2",
+      "source_path": "03_read/texts/Sdace017957e6.md"
+    },
+    {
+      "id": "E2",
+      "claim": "Separating stable references from working files creates a visible human edit surface.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b3",
+      "excerpt": "Stable reference material is separate from run-specific working artifacts. Humans can edit intermediate files before the next stage reads them.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Sdace017957e6",
+        "title": "Authored teaching note: ICM (not a retrieved paper)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/icm-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: ICM (not a retrieved paper); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "6b3ced974794817dcbdebda89fc91a371d5f498ff6df66b83698c753a1568f51",
+        "duplicate_of": null,
+        "prose_chars": 476,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b3",
+      "source_path": "03_read/texts/Sdace017957e6.md"
+    },
+    {
+      "id": "E3",
+      "claim": "The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation.",
+      "source_id": "Sdace017957e6",
+      "segment_id": "p1-b4",
+      "excerpt": "The ICM paper reports informal practitioner experience rather than a controlled comparison. Its described implementations used Claude models.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Sdace017957e6",
+        "title": "Authored teaching note: ICM (not a retrieved paper)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/icm-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: ICM (not a retrieved paper); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "6b3ced974794817dcbdebda89fc91a371d5f498ff6df66b83698c753a1568f51",
+        "duplicate_of": null,
+        "prose_chars": 476,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b4",
+      "source_path": "03_read/texts/Sdace017957e6.md"
+    },
+    {
+      "id": "E4",
+      "claim": "LangGraph supplies explicit execution state and persistence.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b2",
+      "excerpt": "LangGraph models execution as state, nodes, and edges. Checkpointers preserve execution state between invocations.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Sb2eb14b2b7e6",
+        "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/langgraph-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: LangGraph (not retrieved documentation); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "cd1877d2154c43957ac1140deee972b5e2da1c513efe9ff861680d3b2a3f61e8",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 1; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "35b5969d7ea31f07c414b2be790d247670365528c1a3af36a2d0b8b9e5081814",
+        "duplicate_of": null,
+        "prose_chars": 340,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b2",
+      "source_path": "03_read/texts/Sb2eb14b2b7e6.md"
+    },
+    {
+      "id": "E5",
+      "claim": "Separating generation from review avoids repeating generation when an interrupt resumes.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b3",
+      "excerpt": "An interrupt pauses execution for outside input. Resuming restarts the interrupted node, so completed generation belongs in a separate node.",
+      "kind": "supported",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Sb2eb14b2b7e6",
+        "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/langgraph-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: LangGraph (not retrieved documentation); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "cd1877d2154c43957ac1140deee972b5e2da1c513efe9ff861680d3b2a3f61e8",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 1; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "35b5969d7ea31f07c414b2be790d247670365528c1a3af36a2d0b8b9e5081814",
+        "duplicate_of": null,
+        "prose_chars": 340,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b3",
+      "source_path": "03_read/texts/Sb2eb14b2b7e6.md"
+    },
+    {
+      "id": "E6",
+      "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.",
+      "source_id": "Sb2eb14b2b7e6",
+      "segment_id": "p1-b4",
+      "excerpt": "Using LangGraph with ICM is a hybrid design choice. Folder contracts organize context while the graph controls routing and recovery.",
+      "kind": "inference",
+      "explanation": "Scripted teaching interpretation; requires human review.",
+      "source": {
+        "id": "Sb2eb14b2b7e6",
+        "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+        "kind": "web",
+        "location": "https://example.org/fixtures/langgraph-teaching-note",
+        "snippet": "Synthetic discovery metadata for Authored teaching note: LangGraph (not retrieved documentation); not evidence.",
+        "status": "read",
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "content_sha256": "cd1877d2154c43957ac1140deee972b5e2da1c513efe9ff861680d3b2a3f61e8",
+        "note": "",
+        "discovery_queries": [
+          "ICM interpretable context methodology folder architecture",
+          "LangGraph persistence human review documentation"
+        ],
+        "rank_reason": "Lexical relevance 1; search order used for ties; review quality manually.",
+        "http_status": null,
+        "failure_kind": null,
+        "attempts": 1,
+        "total_segments": 4,
+        "selected_segments": 4,
+        "text_sha256": "35b5969d7ea31f07c414b2be790d247670365528c1a3af36a2d0b8b9e5081814",
+        "duplicate_of": null,
+        "prose_chars": 340,
+        "quality": "ok",
+        "pinned_segments": []
+      },
+      "location_label": "normalized segment p1-b4",
+      "source_path": "03_read/texts/Sb2eb14b2b7e6.md"
+    }
+  ],
+  "sources": [
+    {
+      "id": "Sdace017957e6",
+      "title": "Authored teaching note: ICM (not a retrieved paper)",
+      "kind": "web",
+      "location": "https://example.org/fixtures/icm-teaching-note",
+      "snippet": "Synthetic discovery metadata for Authored teaching note: ICM (not a retrieved paper); not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "879b28c885594d89c876b10d30370b0b72cfd7c0fd79d688987d5bf744eb7773",
+      "note": "",
+      "discovery_queries": [
+        "ICM interpretable context methodology folder architecture",
+        "LangGraph persistence human review documentation"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 4,
+      "selected_segments": 4,
+      "text_sha256": "6b3ced974794817dcbdebda89fc91a371d5f498ff6df66b83698c753a1568f51",
+      "duplicate_of": null,
+      "prose_chars": 476,
+      "quality": "ok",
+      "pinned_segments": []
+    },
+    {
+      "id": "Sb2eb14b2b7e6",
+      "title": "Authored teaching note: LangGraph (not retrieved documentation)",
+      "kind": "web",
+      "location": "https://example.org/fixtures/langgraph-teaching-note",
+      "snippet": "Synthetic discovery metadata for Authored teaching note: LangGraph (not retrieved documentation); not evidence.",
+      "status": "read",
+      "retrieved_at": "2026-11-23T00:00:00+00:00",
+      "content_sha256": "cd1877d2154c43957ac1140deee972b5e2da1c513efe9ff861680d3b2a3f61e8",
+      "note": "",
+      "discovery_queries": [
+        "ICM interpretable context methodology folder architecture",
+        "LangGraph persistence human review documentation"
+      ],
+      "rank_reason": "Lexical relevance 1; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 1,
+      "total_segments": 4,
+      "selected_segments": 4,
+      "text_sha256": "35b5969d7ea31f07c414b2be790d247670365528c1a3af36a2d0b8b9e5081814",
+      "duplicate_of": null,
+      "prose_chars": 340,
+      "quality": "ok",
+      "pinned_segments": []
+    }
+  ],
+  "narrative_sha256": "ebe080c5978639e2bb77b0ebb0f666b8c96a9c7ec0612464b2d9611298df5035",
+  "scope": "Exact provenance is mechanically checked; semantic support requires review.",
+  "claims": [
+    {
+      "section": "Main claim",
+      "paragraph": "The selected synthetic teaching evidence illustrates: The ICM teaching note describes explicit stage responsibilities through numbered folders and Markdown contracts. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: The ICM teaching note describes explicit stage responsibilities through numbered folders and Markdown contracts. Scripted teaching interpretation, reviewed to attribute the claim to the authored fixture rather than an independently read primary paper. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: Separating stable references from working files creates a visible human edit surface. Scripted teaching interpretation; requires human review. [E2]",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Inference: The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation. Scripted teaching interpretation; requires human review. [E3]",
+      "evidence_ids": [
+        "E3"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: LangGraph supplies explicit execution state and persistence. Scripted teaching interpretation; requires human review. [E4]",
+      "evidence_ids": [
+        "E4"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Supported: Separating generation from review avoids repeating generation when an interrupt resumes. Scripted teaching interpretation; requires human review. [E5]",
+      "evidence_ids": [
+        "E5"
+      ]
+    },
+    {
+      "section": "Supporting analysis",
+      "paragraph": "Inference: A hybrid can use ICM for inspectable context and LangGraph for execution control. Scripted teaching interpretation; requires human review. [E6]",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "section": "Conclusion",
+      "paragraph": "This scripted example illustrates a qualified synthesis: The ICM teaching note describes explicit stage responsibilities through numbered folders and Markdown contracts. It does not establish fresh research findings. [E1]",
+      "evidence_ids": [
+        "E1"
+      ]
+    }
+  ]
+}

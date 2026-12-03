@@ -1,0 +1,42 @@
+{
+  "sources": [
+    {
+      "source_id": "Se734fa81928b",
+      "title": "Fictional teaching observation A — no real experiment",
+      "host": "example.org",
+      "passages": [
+        [
+          "P19cb48fb3eb80604",
+          "SYNTHETIC TEACHING SOURCE. These fictional observations are for software testing; they are not scientific results."
+        ],
+        [
+          "P64fc0be1a029cfec",
+          "In this fictional example, a shaded pavement measurement was cooler than a nearby sunlit pavement measurement during one afternoon."
+        ],
+        [
+          "Pe2be9b8b6322bcce",
+          "The fictional observers measured surface temperature, not air temperature, and did not control for differences in pavement material."
+        ]
+      ]
+    },
+    {
+      "source_id": "S8c36a7864661",
+      "title": "Fictional teaching observation B — no real experiment",
+      "host": "example.org",
+      "passages": [
+        [
+          "Pa73ce5acc3ebeec1",
+          "SYNTHETIC TEACHING SOURCE. This is a contrasting invented observation, not a published study."
+        ],
+        [
+          "P2aec42c23902e76a",
+          "In this second fictional example, the observers did not detect a clear air-temperature difference at their two street sensors."
+        ],
+        [
+          "P950c8a80c349818a",
+          "The two fictional examples use different temperature measurements and cannot establish a general effect size for urban trees."
+        ]
+      ]
+    }
+  ]
+}

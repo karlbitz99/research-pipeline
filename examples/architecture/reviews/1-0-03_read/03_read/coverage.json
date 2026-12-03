@@ -1,0 +1,18 @@
+{
+  "target_sources": 2,
+  "usable_sources": 2,
+  "distinct_origins": 1,
+  "attempted_sources": 2,
+  "fetch_requests_used": 2,
+  "fetch_request_limit": 8,
+  "candidate_count": 0,
+  "thin_sources": 0,
+  "sufficient": true,
+  "synthetic": true,
+  "issues": [
+    "Scripted fixture: origin diversity and real research quality are not evaluated."
+  ],
+  "decision": "pending",
+  "reason": "",
+  "assessment_signature": "8a6e9a024ef8978bd551ab733f222bf48a1c963e0bf60348434349cc9f17ded2"
+}

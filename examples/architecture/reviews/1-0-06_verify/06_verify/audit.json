@@ -10,10 +10,12 @@
       }
     ]
   },
-  "citation_count": 6,
+  "citation_count": 8,
   "evidence_count": 6,
   "limitations": [
     "This fixture does not measure model quality, live API compatibility, or comparative workflow performance.",
+    "Scripted fixture: origin diversity and real research quality are not evaluated.",
+    "Source-count and origin checks are baselines; relevance and evidential support require review.",
     "Scripted offline fixture with synthetic teaching sources; no fresh research."
   ]
 }

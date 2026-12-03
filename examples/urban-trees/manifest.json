@@ -1,9 +1,10 @@
 {
-  "schema_version": 1,
-  "run_id": "2026-11-30-6fd365feb4",
-  "started_at": "2026-11-30T16:03:35.266878+00:00",
+  "schema_version": 4,
+  "report_format": "structured-v1",
+  "run_id": "2026-12-02-991368af17",
+  "started_at": "2026-12-02T21:56:46.428263+00:00",
   "brief_sha256": "c7e65d7e66b664639fdf72c9d6a7dfe8fbbec8bc8b8acba49e32bb705d8e67c0",
-  "implementation_sha256": "4d47398d23e49f47785bd11a14bedae692c17cc5404d5dec0289b85706d5e91a",
+  "implementation_sha256": "d1ec6b3c6cbeb0d8dbadc17e5f21b337084a5cb24311e0f876de4ad4fee5c9a5",
   "mode": "demo",
   "fixture": "urban-trees",
   "replay_source": null,
@@ -12,6 +13,9 @@
   "generation": 1,
   "entry_stage": "01_scope",
   "round": 0,
+  "semantic_round": 0,
+  "acquisition_round": 0,
+  "derived_from": null,
   "status": "complete",
   "pending_stage": null,
   "error": null,
@@ -22,11 +26,17 @@
     "limits": {
       "search_requests": 5,
       "sources": 8,
+      "target_sources": 2,
+      "candidate_pool": 10,
+      "fetch_requests": 8,
+      "acquisition_rounds": 1,
+      "retry_wait_seconds": 30,
       "model_requests": 16,
       "followup_rounds": 1,
       "max_output_tokens": 2000,
       "context_chars": 60000,
       "source_chars": 6000,
+      "min_source_prose": 1200,
       "download_bytes": 10000000
     }
   },
@@ -52,7 +62,7 @@
     "httpx": "0.28.1"
   },
   "initial_hashes": {
-    "06_verify/audit.json": "c98433466880ac6df03a0f837a61bb633c9e71488154dbc3a7139ccf6a9e5066"
+    "06_verify/audit.json": "711dfd771bd74ecdc745479f304789ae8d834705af278340e7a17bf6827f5ef5"
   },
   "reviews": [
     {
@@ -60,88 +70,96 @@
       "round": 0,
       "stage": "01_scope",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.281562+00:00",
+      "approved_at": "2026-12-02T21:56:46.447384+00:00",
       "before_hashes": {
         "01_scope/plan.json": "0ffb8c4e2102afe7aa99b94c6822f9d746a662d2e36981016a136ba3aeb781dd"
       },
       "after_hashes": {
         "01_scope/plan.json": "0ffb8c4e2102afe7aa99b94c6822f9d746a662d2e36981016a136ba3aeb781dd"
       },
-      "snapshot": "reviews/1-0-01_scope"
+      "snapshot": "reviews/1-0-01_scope",
+      "inherited_from": null
     },
     {
       "generation": 1,
       "round": 0,
       "stage": "02_discover",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.287876+00:00",
+      "approved_at": "2026-12-02T21:56:46.453226+00:00",
       "before_hashes": {
-        "02_discover/sources.json": "50f0145cfd0ae683cf5546bce14e579c47df9d9220bf220930881a3eb266c76b"
+        "02_discover/sources.json": "fdd56458d2592e4eb8c114e5b2320095d1e051af165f3b03ca22eeddbca61e14"
       },
       "after_hashes": {
-        "02_discover/sources.json": "50f0145cfd0ae683cf5546bce14e579c47df9d9220bf220930881a3eb266c76b"
+        "02_discover/sources.json": "fdd56458d2592e4eb8c114e5b2320095d1e051af165f3b03ca22eeddbca61e14"
       },
-      "snapshot": "reviews/1-0-02_discover"
+      "snapshot": "reviews/1-0-02_discover",
+      "inherited_from": null
     },
     {
       "generation": 1,
       "round": 0,
       "stage": "03_read",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.299897+00:00",
+      "approved_at": "2026-12-02T21:56:46.469487+00:00",
       "before_hashes": {
-        "03_read/sources.json": "8f44aaa3080e61f2647954e67cde7ade861cf6fa980244229d46926194a0acb2",
+        "03_read/sources.json": "92e5a70623c8c6ea82fc6555d7fce2c9e3676d88def7db8f937f57c41a209904",
+        "03_read/coverage.json": "b01ff190f0faeb9506666cc0e0cfe06fd0484f0102f6bb54374a6c22fa77bfe8",
         "03_read/texts/S8c36a7864661.md": "9957027d1d539f7a4160e352d37e57e5e91c5b205df8235d355eb83f09c6aea8",
         "03_read/texts/Se734fa81928b.md": "d3c428ebc5d6341cef7ceacca61a11e2460e8b7ba18982f3c8ea9b22c4896abd"
       },
       "after_hashes": {
-        "03_read/sources.json": "8f44aaa3080e61f2647954e67cde7ade861cf6fa980244229d46926194a0acb2",
+        "03_read/sources.json": "92e5a70623c8c6ea82fc6555d7fce2c9e3676d88def7db8f937f57c41a209904",
+        "03_read/coverage.json": "b01ff190f0faeb9506666cc0e0cfe06fd0484f0102f6bb54374a6c22fa77bfe8",
         "03_read/texts/S8c36a7864661.md": "9957027d1d539f7a4160e352d37e57e5e91c5b205df8235d355eb83f09c6aea8",
         "03_read/texts/Se734fa81928b.md": "d3c428ebc5d6341cef7ceacca61a11e2460e8b7ba18982f3c8ea9b22c4896abd"
       },
-      "snapshot": "reviews/1-0-03_read"
+      "snapshot": "reviews/1-0-03_read",
+      "inherited_from": null
     },
     {
       "generation": 1,
       "round": 0,
       "stage": "04_evidence",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.307439+00:00",
+      "approved_at": "2026-12-02T21:56:46.476751+00:00",
       "before_hashes": {
         "04_evidence/evidence.json": "b02b69f8329551908ee03a6a456707568400026ca0db01b69a4c071442202dc5"
       },
       "after_hashes": {
         "04_evidence/evidence.json": "b02b69f8329551908ee03a6a456707568400026ca0db01b69a4c071442202dc5"
       },
-      "snapshot": "reviews/1-0-04_evidence"
+      "snapshot": "reviews/1-0-04_evidence",
+      "inherited_from": null
     },
     {
       "generation": 1,
       "round": 0,
       "stage": "05_draft",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.314615+00:00",
+      "approved_at": "2026-12-02T21:56:46.485279+00:00",
       "before_hashes": {
-        "05_draft/draft.md": "de67e733edf2beed12c1f8c93c941a58f9b6e52f5005b41bb14b18a3d2c719cb"
+        "05_draft/draft.md": "c4504364dcae9dee519004a159f8c7f510656559484a3c79807ea694743bd1ba"
       },
       "after_hashes": {
-        "05_draft/draft.md": "de67e733edf2beed12c1f8c93c941a58f9b6e52f5005b41bb14b18a3d2c719cb"
+        "05_draft/draft.md": "c4504364dcae9dee519004a159f8c7f510656559484a3c79807ea694743bd1ba"
       },
-      "snapshot": "reviews/1-0-05_draft"
+      "snapshot": "reviews/1-0-05_draft",
+      "inherited_from": null
     },
     {
       "generation": 1,
       "round": 0,
       "stage": "06_verify",
       "action": "approve",
-      "approved_at": "2026-11-30T16:03:35.322631+00:00",
+      "approved_at": "2026-12-02T21:56:46.492467+00:00",
       "before_hashes": {
-        "06_verify/audit.json": "c98433466880ac6df03a0f837a61bb633c9e71488154dbc3a7139ccf6a9e5066"
+        "06_verify/audit.json": "711dfd771bd74ecdc745479f304789ae8d834705af278340e7a17bf6827f5ef5"
       },
       "after_hashes": {
-        "06_verify/audit.json": "c98433466880ac6df03a0f837a61bb633c9e71488154dbc3a7139ccf6a9e5066"
+        "06_verify/audit.json": "711dfd771bd74ecdc745479f304789ae8d834705af278340e7a17bf6827f5ef5"
       },
-      "snapshot": "reviews/1-0-06_verify"
+      "snapshot": "reviews/1-0-06_verify",
+      "inherited_from": null
     }
   ],
   "live_integrations": {

@@ -16,16 +16,16 @@
         {
           "title": "Fictional teaching observation A — no real experiment",
           "link": "https://example.org/fixtures/fictional-street-observation-a",
-          "snippet": "Synthetic discovery metadata; not evidence."
+          "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence."
         },
         {
           "title": "Fictional teaching observation B — no real experiment",
           "link": "https://example.org/fixtures/fictional-street-observation-b",
-          "snippet": "Synthetic discovery metadata; not evidence."
+          "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence."
         }
       ]
     }
   },
   "request_count": 2,
-  "response_sha256": "c48b2f2e349a64f3c052b0db61de4b0a43b72fd1df266f0bb277d600c4115265"
+  "response_sha256": "58b8812ef7e5c83aa9ee5c6af1d340d96895a8a8c711b4d29a05d7a98ad0016e"
 }

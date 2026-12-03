@@ -10,7 +10,7 @@ Edit evidence.json; this Markdown view is regenerated.
 
 Source: [Sdace017957e6](../03_read/texts/Sdace017957e6.md), segment `p1-b2`.
 
-Scripted teaching interpretation; requires human review.
+Scripted teaching interpretation, reviewed to attribute the claim to the authored fixture rather than an independently read primary paper.
 
 ## E2
 

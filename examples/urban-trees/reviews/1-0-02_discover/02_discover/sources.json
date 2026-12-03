@@ -5,27 +5,59 @@
       "title": "Fictional teaching observation A — no real experiment",
       "kind": "web",
       "location": "https://example.org/fixtures/fictional-street-observation-a",
-      "snippet": "Synthetic discovery metadata; not evidence.",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation A — no real experiment; not evidence.",
       "status": "discovered",
       "retrieved_at": null,
       "content_sha256": null,
-      "note": ""
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 0,
+      "total_segments": 0,
+      "selected_segments": 0,
+      "text_sha256": null,
+      "duplicate_of": null,
+      "prose_chars": 0,
+      "quality": "ok",
+      "pinned_segments": []
     },
     {
       "id": "S8c36a7864661",
       "title": "Fictional teaching observation B — no real experiment",
       "kind": "web",
       "location": "https://example.org/fixtures/fictional-street-observation-b",
-      "snippet": "Synthetic discovery metadata; not evidence.",
+      "snippet": "Synthetic discovery metadata for Fictional teaching observation B — no real experiment; not evidence.",
       "status": "discovered",
       "retrieved_at": null,
       "content_sha256": null,
-      "note": ""
+      "note": "",
+      "discovery_queries": [
+        "urban trees summer street temperature shade measurements",
+        "urban tree cooling air surface temperature limitations"
+      ],
+      "rank_reason": "Lexical relevance 0; search order used for ties; review quality manually.",
+      "http_status": null,
+      "failure_kind": null,
+      "attempts": 0,
+      "total_segments": 0,
+      "selected_segments": 0,
+      "text_sha256": null,
+      "duplicate_of": null,
+      "prose_chars": 0,
+      "quality": "ok",
+      "pinned_segments": []
     }
   ],
   "queries": [
     "urban trees summer street temperature shade measurements",
     "urban tree cooling air surface temperature limitations"
   ],
-  "notes": []
+  "notes": [],
+  "candidates": [],
+  "replacements": []
 }
