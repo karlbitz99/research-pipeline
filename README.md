@@ -60,8 +60,10 @@ A gold baton on a running track shows which stage has the work. At each pause yo
    stage uses the saved handoff. After the pass, the dashboard scrolls to the next review
    or error unless you take control of scrolling.
 
-The baton can go back. If sources are too thin or the evidence has gaps, the run can return
-to Discover for another lap, and the track says so.
+Approving moves the run forward. It returns to Discover only if you choose **Find more
+sources** at Read or **Search again first** at Evidence, once each, and the track says so.
+If you approve Evidence instead, its suggested searches are listed as open questions.
+Automatic and command-line runs still do the one Evidence follow-up on their own.
 
 Uncheck **Pause for my review at each stage** to run automatically. Insufficient source
 coverage still pauses at Read: find replacements, add a document, or accept limited
@@ -83,7 +85,7 @@ flowchart LR
     D --> E[Draft]
     E --> F[Verify]
     F --> G[Report]
-    D -->|Gaps found: one follow-up| B
+    D -->|Search again first: one follow-up| B
 ```
 
 | Stage | What happens | Who does it | Main file to review |

@@ -78,7 +78,7 @@ already running, reuse it; stop it with **Ctrl+C** before starting another on th
 | Why separate generation from review? | Resuming an interrupted node restarts it; a separate node avoids repeating completed generation |
 | What are ICM's five layers? | Identity, routing, stage contract, stable references, and per-run working artifacts |
 | Why not six autonomous agents? | Different stage context can give one configured model different roles; most routing is explicit |
-| What is the agentic behavior? | A bounded model-proposed follow-up search, reviewed and constrained by the graph and budgets |
+| What is the agentic behavior? | A bounded model-proposed follow-up search, constrained by the graph and budgets. In a guided dashboard run the reviewer starts it with **Search again first** |
 | What does a citation check prove? | The evidence ID exists and the excerpt occurs in the approved extracted segment, not that the interpretation is true |
 | What makes replay different from a new live run? | Replay uses saved responses and reviews; a new model call can produce different output |
 | Which context method is implemented? | ICM; reports are Markdown and can open in Obsidian. Graphify is not implemented. Check the original assignment's allowed choices |

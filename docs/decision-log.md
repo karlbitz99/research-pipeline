@@ -135,3 +135,15 @@ The schema-3 runtime and contracts are bundled byte for byte as `legacy/v3`. Err
 bundled runtime are now translated, so the dashboard shows their real message. Checking each
 draft sentence against its quotes is planned separately and needs a paid test first. See the
 [core fixes plan](core-fixes-plan.md).
+
+## Approving Evidence goes forward, 3 December 2026
+
+In a live run, approving Evidence sent the run back to Discover because the model had suggested
+two more searches. The notice sat below the evidence cards, and the button did not say which way
+the baton would go. Approving should mean moving on.
+
+Approval in the dashboard now always goes to Draft and lists the suggested searches as gaps. The
+follow-up remains as **Search again first**, because it is the pipeline's one model-proposed
+action and can fill real gaps. The change is in the dashboard, not the graph, so existing runs
+keep the same implementation hash. The cost is that automatic and command-line runs behave
+differently and still follow up on their own.

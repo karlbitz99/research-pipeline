@@ -131,6 +131,7 @@ class Action(RequestModel):
     coverage_reason: str = Field(default="", max_length=2000)
     expected_coverage: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_evidence: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    follow_up: bool = False
 
     @model_validator(mode="after")
     def settings_only_on_rerun(self):
@@ -141,6 +142,8 @@ class Action(RequestModel):
             raise ValueError("Limit changes require a stage rerun to preserve replay history.")
         if self.coverage_decision and self.action != "approve":
             raise ValueError("Coverage choices apply only to Read approval.")
+        if self.follow_up and self.action != "approve":
+            raise ValueError("Follow-up searches start only from Evidence approval.")
         if self.coverage_decision == "continue_limited" and not self.coverage_reason.strip():
             raise ValueError("Explain why continuing with limited coverage is appropriate.")
         if (self.action == "restore_evidence") != (self.expected_evidence is not None):
@@ -362,6 +365,8 @@ class Dashboard:
                         runtime.require_coverage_decision()
             elif payload.coverage_decision:
                 raise RequestError("Coverage decisions can only be recorded at Read review.")
+            if payload.follow_up and not self.can_follow_up(run, manifest):
+                raise RequestError("Follow-up searches are not available for this review.", 409)
             if manifest.pending_stage in {"04_evidence", "05_draft"}:
                 # Reject bad quotes or report structure before resuming the interrupt. The handoff
                 # remains editable and completed generation is never repeated.
@@ -369,9 +374,12 @@ class Dashboard:
                     runtime = Runtime(self.root, run)
                     runtime.check_upstream(manifest.pending_stage)
                     runtime.validate(manifest.pending_stage)
-            return {"run_id": run_id, "job": self.submit(
-                run_id, lambda pause: self.execute(run, pause, resume=True)
-            )}
+
+            def approve(pause):
+                if manifest.pending_stage == "04_evidence" and not payload.follow_up:
+                    self.skip_follow_up(run, payload.expected_review)
+                return self.execute(run, pause, resume=True)
+            return {"run_id": run_id, "job": self.submit(run_id, approve)}
         if payload.action == "retry":
             if manifest.status not in {"failed", "running"}:
                 raise RequestError("Only a failed or interrupted run can be resumed.", 409)
@@ -856,6 +864,54 @@ class Dashboard:
                 "note": "Explicit restoration for review; new candidate output archived, new sources retained, no external calls or approval.",
             })
 
+    def can_follow_up(self, run: Path, manifest: RunManifest) -> bool:
+        """Mirror the graph's rule for returning to Discover after Evidence."""
+        if manifest.status != "awaiting_review" or manifest.pending_stage != "04_evidence":
+            return False
+        guarded = (run / "03_read/coverage.json").exists()  # The first runtime has no coverage record.
+        try:
+            evidence = read_json(run / "04_evidence/evidence.json")
+            inventory = read_json(run / f"{'03_read' if guarded else '02_discover'}/sources.json")
+        except PipelineError:
+            return False
+        limits, usage = manifest.settings.limits, manifest.usage
+        rounds = manifest.semantic_round if guarded else manifest.round
+        return bool(evidence.get("followup_queries") and rounds < limits.followup_rounds
+                    and len(inventory.get("sources", [])) < limits.sources
+                    and usage.search_requests < limits.search_requests
+                    and (not guarded or usage.fetch_requests < limits.fetch_requests))
+
+    def skip_follow_up(self, run: Path, expected_review: str) -> None:
+        """Approving Evidence goes on to Draft; unrun searches stay visible as open questions."""
+        with run_lock(run):
+            manifest = read_record(run / "manifest.json", RunManifest)
+            if expected_review != review_token(manifest):
+                raise PipelineError("The review gate changed before approval. Reload and inspect it.")
+            path = self.artifact_path(run, "04_evidence/evidence.json")
+            before = path.read_bytes()
+            evidence = read_json(path)
+            queries = evidence.get("followup_queries")
+            if not queries:
+                return
+            # Edit the saved JSON rather than a current model, so older runtimes can still read it.
+            evidence["gaps"] = [*evidence["gaps"], *(f"Unperformed follow-up suggestion: {q}" for q in queries)]
+            evidence["followup_queries"] = []
+            try:
+                write_json(path, evidence)
+                Runtime(self.root, run).validate("04_evidence")
+            except Exception:
+                path.write_bytes(before)
+                raise
+            # Lets the history tell this apart from a reviewer's own edit.
+            write_json(run / f"factory/follow-up-skips/{manifest.generation}-{manifest.round}.json", {
+                "recorded_at": timestamp(), "queries": queries,
+                "before_sha256": digest(before), "after_sha256": digest(path.read_bytes()),
+            })
+
+    def follow_up_skips(self, run: Path) -> dict[str, str]:
+        records = [read_json(path) for path in sorted((run / "factory/follow-up-skips").glob("*.json"))]
+        return {record["after_sha256"]: record["before_sha256"] for record in records}
+
     def source_text(self, run: Path, authored: bool) -> dict[str, dict]:
         """Describe saved text so a reviewer can spot cookie banners and catalogue stubs.
 
@@ -904,7 +960,7 @@ class Dashboard:
         guarded = not is_legacy(run)
         files = self.files(run)
         paths = {file["path"] for file in files}
-        stages = []
+        stages, skips = [], self.follow_up_skips(run)
         for stage, (label, caption, description, kind) in zip(STAGES, META, strict=True):
             canonical_paths = [f"{stage}/{name}" for name in CANONICAL[stage]
                                if guarded or name != "coverage.json"]
@@ -932,6 +988,7 @@ class Dashboard:
                              for relative, hash_ in manifest.initial_hashes.items())
             elif status == "complete" and review:
                 edited = any(review.before_hashes.get(relative) != review.after_hashes.get(relative)
+                             and review.before_hashes.get(relative) != skips.get(review.after_hashes.get(relative), "")
                              for relative in {*review.before_hashes, *review.after_hashes} - {COVERAGE})
             stages.append({"id": stage, "label": label, "caption": caption, "description": description,
                            "kind": kind, "status": status, "edited": edited,
@@ -984,7 +1041,8 @@ class Dashboard:
                   "can_reopen_evidence": self.can_reopen_evidence(run, manifest),
                   "reviewed_evidence": self.reviewed_evidence(run, manifest),
                   "source_text": source_text, "draft": self.draft(run) if "05_draft/draft.md" in paths else None,
-                  "guardrails": guarded, "source_counts": counts, "can_find_more": bool(can_recover)}
+                  "guardrails": guarded, "source_counts": counts, "can_find_more": bool(can_recover),
+                  "can_follow_up": self.can_follow_up(run, manifest), "follow_up_skips": skips}
         result["revision"] = digest(canonical(result))
         return scrub(result)
 

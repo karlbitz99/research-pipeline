@@ -332,7 +332,11 @@ def followup_with_reviewed_evidence(app):
     approved["followup_queries"] = ["one targeted fixture follow-up"]
     app.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(approved),
                                         expected_sha256=artifact["sha256"]))
-    assert action(app, run_id, "approve")["status"] == "finished"
+    assert app.detail(run_id)["can_follow_up"]
+    result = app.act(run_id, server.Action(action="approve", follow_up=True,
+                                         expected_review=app.detail(run_id)["review_token"]))
+    assert wait_job(app, result["job"])["status"] == "finished"
+    assert app.manifest(run_id).pending_stage == "02_discover"
     assert action(app, run_id, "approve")["status"] == "finished"
     data = app.detail(run_id)
     result = app.act(run_id, server.Action(action="approve", expected_review=data["review_token"],
@@ -342,6 +346,68 @@ def followup_with_reviewed_evidence(app):
     assert app.manifest(run_id).semantic_round == 1
     assert app.manifest(run_id).pending_stage == "04_evidence"
     return run_id, approved
+
+
+def suggest_follow_up(app, run_id):
+    """Save suggested searches as if Evidence had generated them."""
+    run = app.locate(run_id)
+    path = run / "04_evidence/evidence.json"
+    evidence = json.loads(path.read_text())
+    evidence["followup_queries"] = ["one suggested search"]
+    write_json(path, evidence)
+    manifest = app.manifest(run_id)
+    manifest.initial_hashes["04_evidence/evidence.json"] = server.digest(path.read_bytes())
+    write_json(run / "manifest.json", manifest)
+
+
+def test_approving_evidence_goes_to_draft_and_keeps_suggestions_as_gaps(dashboard):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    suggest_follow_up(dashboard, run_id)
+    assert dashboard.detail(run_id)["can_follow_up"]
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    manifest = dashboard.manifest(run_id)
+    assert (manifest.pending_stage, manifest.semantic_round, manifest.round) == ("05_draft", 0, 0)
+    evidence = json.loads(dashboard.artifact(run_id, "04_evidence/evidence.json")["content"])
+    assert evidence["followup_queries"] == []
+    assert evidence["gaps"][-1] == "Unperformed follow-up suggestion: one suggested search"
+    data = dashboard.detail(run_id)
+    review = manifest.reviews[-1]
+    name = "04_evidence/evidence.json"
+    assert data["follow_up_skips"] == {review.after_hashes[name]: review.before_hashes[name]}
+    assert not data["stages"][3]["edited"]  # Skipping is not a reviewer's edit.
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    replayed = action(dashboard, run_id, "replay")
+    assert replayed["status"] == "finished", replayed
+    assert dashboard.artifact(replayed["target_run_id"], "report.md")["content"] == dashboard.artifact(run_id, "report.md")["content"]
+
+
+def test_skipping_a_follow_up_does_not_hide_a_real_evidence_edit(dashboard):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    artifact = dashboard.artifact(run_id, "04_evidence/evidence.json")
+    evidence = json.loads(artifact["content"])
+    evidence["items"][0]["claim"] = "A claim the reviewer narrowed"
+    evidence["followup_queries"] = ["one suggested search"]
+    dashboard.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(evidence),
+                                             expected_sha256=artifact["sha256"]))
+    assert action(dashboard, run_id, "approve")["status"] == "finished"
+    assert dashboard.manifest(run_id).pending_stage == "05_draft"
+    assert dashboard.detail(run_id)["stages"][3]["edited"]
+
+
+def test_follow_up_is_refused_when_nothing_is_suggested(dashboard):
+    run_id = start(dashboard)
+    for pending in ("01_scope", "04_evidence"):
+        while dashboard.manifest(run_id).pending_stage != pending:
+            action(dashboard, run_id, "approve")
+        with pytest.raises(server.RequestError, match="not available"):
+            dashboard.act(run_id, server.Action(action="approve", follow_up=True,
+                                              expected_review=dashboard.detail(run_id)["review_token"]))
+        assert dashboard.manifest(run_id).status == "awaiting_review"
 
 
 def test_restore_approved_records_after_followup_preserves_history_and_replay(dashboard):

@@ -12,7 +12,7 @@ uv run --no-editable research demo --topic urban-trees --auto-approve
 uv run --no-editable research run "YOUR QUESTION" --mode live --input /path/to/paper.pdf
 uv run --no-editable research status RUN_ID
 uv run --no-editable research review RUN_ID
-uv run --no-editable research review RUN_ID --approve
+uv run --no-editable research review RUN_ID --approve  # at Evidence, also runs suggested searches once
 uv run --no-editable research review RUN_ID --approve --auto-approve
 uv run --no-editable research review RUN_ID --approve --find-more
 uv run --no-editable research review RUN_ID --approve --accept-limited "Reason for narrower coverage"

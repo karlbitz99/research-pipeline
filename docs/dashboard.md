@@ -8,8 +8,8 @@ runtime and run directories. It does not introduce a second research implementat
 
 The straight relay track shows six research legs: Scope, Discover, Read, Evidence,
 Draft, and Verify. The gold baton stays with the actual pending stage, even when you
-select another stage to inspect its work. It travels forward when the workflow advances
-and returns to an earlier leg for follow-up discovery or a rerun. During review it waits
+select another stage to inspect its work. It travels forward when you approve, and returns
+to an earlier leg only for a rerun or when you choose to look for more sources. During review it waits
 in the exchange zone; **Approve & pass baton** validates the handoff and continues.
 Approval brings the track into view so you can watch the baton pass, then takes you to the
 next stage's content, or to the error if the stage failed. Scrolling, clicking, or typing
@@ -212,9 +212,20 @@ and keeps new source text and open questions. It does not approve Evidence or ma
 Review and add any new-source findings yourself. A stale candidate hash or invalid old
 citation blocks restoration. See the [follow-up investigation](followup-evidence.md).
 
-Once the one Evidence follow-up is used, the dashboard explains that further query
-proposals remain open questions. Approving the current valid Evidence then proceeds to Draft.
+## Choose whether to search again after Evidence
 
+Evidence may suggest up to two more searches for the gaps it found. They are listed above the
+evidence cards.
+
+- **Approve & pass baton** always goes on to Draft. The suggested searches move to the gaps as
+  "Unperformed follow-up suggestion", so they reach the report. Review activity says
+  **follow-up skipped** when that was the only change.
+- **Search again first** saves this Evidence, returns to Discover once, and runs the searches.
+  It appears only while the follow-up round, source slots, and request caps allow it.
+
+This choice is part of the dashboard's approval. An automatic run, and
+`research review RUN_ID --approve` on the command line, still run the suggested searches once.
+To prevent that, clear **Follow-up searches** in the Evidence form before approving.
 
 ## Read rendered Markdown
 

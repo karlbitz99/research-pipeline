@@ -396,6 +396,7 @@ function controls(data, runningJob) {
     } else {
     message = `Review ${stageLabel(manifest.pending_stage)} before continuing. Approval validates and snapshots the saved handoff.`;
     const invalidEvidence = manifest.pending_stage === "04_evidence" && data.evidence_validation?.issues.length;
+    if (data.can_follow_up) message = "Review Evidence before continuing. Approving goes on to Draft. Suggested searches run only if you choose Search again first.";
     if (invalidEvidence) {
       message = "Evidence has citation errors. Compare each quote with its source, then correct or remove the records that aren’t supported. Checking uses saved text and makes no model calls.";
       row.append(button("Edit evidence handoff", () => loadArtifact("04_evidence/evidence.json", true), "button primary", busy || dirty));
@@ -408,6 +409,7 @@ function controls(data, runningJob) {
     row.append(approval);
     const handoff = data.stages.find(item => item.id === manifest.pending_stage).handoffs.find(path => data.editable.includes(path));
     if (handoff && !invalidEvidence && stage.id === manifest.pending_stage && !editing) row.append(button("Edit handoff", () => loadArtifact(handoff, true), "button", busy || dirty));
+    if (data.can_follow_up && !invalidEvidence && stage.id === manifest.pending_stage && !editing) row.append(button("Search again first", () => runAction("approve", null, {follow_up: true}), "button", busy || dirty));
     if (manifest.pending_stage === "03_read" && data.guardrails) {
       row.append(button("Find more sources", () => runAction("approve", null, {coverage_decision: "find_more"}), "button small", busy || dirty || !data.can_find_more));
       row.append(button("Add PDF or Markdown", chooseDocument, "button small", busy || dirty));
@@ -431,6 +433,7 @@ function reviewChange(review) {
   const {before_hashes: before, after_hashes: after} = review;
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(path => before[path] !== after[path]);
   if (!changed.length) return "";
+  if (changed.every(path => before[path] && current.follow_up_skips[after[path]] === before[path])) return " · follow-up skipped";
   return changed.every(path => path === "03_read/coverage.json") ? " · coverage decision saved" : " · edited";
 }
 function meter(label, used, limit, note = "", countsUp = false) {
@@ -551,6 +554,11 @@ function renderPanel() {
       el("strong", {}, quoteSummary(validation)),
       el("p", {}, `This only checks that the quoted words appear in the cited passage.${current.manifest.report_format === "structured-v1" ? " The program copies each quote from the source, so it matches even when the model chose the wrong passage." : ""} Read each claim against its quote before approving.`),
       ...validation.issues.map(issue => el("p", {}, issue))));
+    const suggested = summary.evidence.followup_queries;
+    if (suggested.length) contents.push(el("div", {class: "notice amber"},
+      el("strong", {}, "Suggested follow-up searches"), el("ul", {}, suggested.map(query => el("li", {}, query))),
+      current.manifest.pending_stage === "04_evidence" && el("p", {}, current.can_follow_up ? "Approving goes on to Draft and lists these as open questions. Search again first saves this Evidence, then returns to Discover once to run them. That uses more requests."
+        : "The follow-up round or a source or request limit is used up, so these can’t run. Approving goes on to Draft and lists them as open questions.")));
     contents.push(...summary.evidence.items.map(item => {
       const check = validation?.items.find(record => record.id === item.id);
       return el("article", {class: "evidence-card", id: item.id},
@@ -566,8 +574,6 @@ function renderPanel() {
           el("p", {}, "Copy an exact contiguous passage only if it supports the claim. Remove unsupported evidence and record the gap; do not change source text to fit a quotation.")));
     }));
     if (summary.evidence.gaps.length) contents.push(el("h3", {}, "Unanswered questions & limitations"), el("ul", {}, summary.evidence.gaps.map(text => el("li", {}, text))));
-    if (summary.evidence.followup_queries.length) contents.push(el("div", {class: "notice amber"}, "Proposed follow-up queries: ", summary.evidence.followup_queries.join("; "),
-      current.guardrails && current.manifest.semantic_round >= current.manifest.settings.limits.followup_rounds ? ". The follow-up allowance is already used; these remain open questions. Approving this Evidence proceeds to Draft." : ". Discovery runs again only when the single follow-up round and budgets are available."));
   } else if (stageIndex === 5 && summary.audit?.semantic_review) {
     const audit = summary.audit;
     contents.push(el("div", {class: `notice ${audit.mechanical_issues.length ? "red" : ""}`},
@@ -775,7 +781,7 @@ function evidenceForm(data, passages) {
   const add = (item, isNew = false) => { const record = evidenceRecord(item, passages, isNew); records.push(record); list.append(record.node); return record; };
   data.items.forEach(item => add(item));
   const gaps = linesField("evidence-gaps", "Unanswered questions & limitations", data.gaps, "One per line. These reach the report.");
-  const followups = linesField("evidence-followups", "Follow-up searches", data.followup_queries, "One per line, up to 2. Leave empty if no more searching is needed.");
+  const followups = linesField("evidence-followups", "Follow-up searches", data.followup_queries, "One per line, up to 2. They run only if you choose Search again first.");
   const highest = Math.max(0, ...data.items.map(item => Number(item.id.slice(1))));
   return {node: el("div", {class: "record-form"}, list,
     passages.length > 0 && button([icon("plus"), "Add a record"], () => {
