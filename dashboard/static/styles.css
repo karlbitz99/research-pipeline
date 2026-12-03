@@ -423,6 +423,15 @@ dialog > * + *, dialog form > * + * { margin-top: var(--space-4); }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 dialog h2 { font-size: var(--text-2xl); }
 dialog .action-row { margin-top: var(--space-6); }
+.history-list { display: grid; gap: 2px; max-height: 42dvh; overflow-y: auto; margin: 0; padding: var(--space-2); list-style: none; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--sunken); }
+.history-list h3 { margin: var(--space-3) 10px var(--space-1); font-size: var(--text-xs); color: var(--muted); }
+.history-list h3:first-child { margin-top: var(--space-1); }
+.history-item { display: flex; align-items: center; gap: var(--space-3); padding: 8px 10px; border-radius: var(--radius-sm); }
+.history-item:hover { background: var(--raised); }
+.history-item label { display: flex; align-items: flex-start; gap: var(--space-3); flex: 1; min-width: 0; margin: 0; font-weight: 550; cursor: pointer; }
+.history-item input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--action); flex: none; }
+.history-item small { display: block; margin-top: 2px; color: var(--muted); font-weight: 400; font-size: .8125rem; }
+.history-item > div { flex: 1; min-width: 0; }
 .guide-step { display: grid; gap: var(--space-4); min-height: 300px; align-content: start; }
 .guide-step h2 { font: italic 800 2.2rem/1 var(--font-display); }
 .guide-step p, .guide-step li { max-width: 62ch; }

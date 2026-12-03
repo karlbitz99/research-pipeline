@@ -42,7 +42,9 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
    candidates yourself: these signals do not establish quality. In a follow-up, new finds are
    ranked by the query that found them and come before old reserves.
 3. Read tries selected candidates and then reserves until the coverage baseline is met or
-   a source/download cap is reached. It records failures and replacement history instead
+   a source/download cap is reached. Because it stops there, a selected source late in the
+   list can stay unread. At the Discover gate the dashboard's **Use this source** moves a
+   reserve to the front of the unread sources, and **Move to reserves** moves one to the back. It records failures and replacement history instead
    of dropping failed sources from the catalog.
 4. Read retains full normalized text with page/paragraph markers. BM25 word ranking chooses
    segments under one budget shared by all sources and records omissions. The dashboard marks

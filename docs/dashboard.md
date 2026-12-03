@@ -40,6 +40,8 @@ and written status. No sounds, external fonts, images, or animation libraries ar
 - **Appearance**, at the foot of the sidebar, offers **Match system**, **Light**, and **Dark**.
   The choice is saved in this browser.
 - **How the relay works** opens a five-step guide. Use **Next**, **Back**, or the arrow keys.
+- **Clean up history** removes runs you no longer want in the list. See
+  [Clean up your history](#clean-up-your-history).
 
 The visual and wording rules are in the [design system](design-system.md).
 
@@ -86,6 +88,9 @@ Existing runs retain their saved settings.
 3. Choose **Approve & pass baton**. The review controls stay at the bottom of the window on
    long handoffs. Discover shows each selected and reserve source with its search snippet.
    Snippets remain discovery metadata; the next stage fetches and extracts the source text.
+   To prefer a reserve, choose **Use this source**: it moves to the front of the read order.
+   **Move to reserves** sends a selected source to the back of the reserves. Each click saves
+   `02_discover/sources.json`, so the approval records it as your edit.
 4. Approve Discover, then inspect Read's **extracted text**. Paragraph/page markers
    identify passages. The fixture uses synthetic Markdown sources; a real PDF can be
    supplied through the CLI input option or **Add PDF or Markdown** at Read review.
@@ -141,9 +146,11 @@ not evaluate real origin diversity or research quality.
 
 Discover pools results from all permitted planned queries, deduplicates and ranks them,
 then shows selected sources and reserves. Ranking is a visible relevance/domain heuristic;
-review it yourself. Read automatically tries reserves when selected pages fail or coverage
-is insufficient. A failed page consumes a distinct-source slot and its actual download
-attempts, but does not count as a usable source. Retries share the download budget. Cached
+review it yourself. Read works down the selected sources and then the reserves, and stops
+once coverage is met, so order decides what gets read. The swap buttons change that order;
+in a follow-up, sources already read stay and the swaps reorder only the new ones. A failed
+page consumes a distinct-source slot and its actual download attempts, but does not count
+as a usable source. Retries share the download budget. Cached
 responses do not consume a new request. See [the exact source policy](source-guardrails.md).
 
 A search-limit note means planned queries were omitted under this run's configured cap.
@@ -298,6 +305,26 @@ approving a different gate. Unsaved editor content is preserved during polling.
 The dashboard lives outside `src/research_pipeline/` so interface-only changes do not
 change the core implementation hash and invalidate existing research replay recordings.
 It adds no package dependencies, build step, frontend CDN, or JavaScript package manager.
+
+## Clean up your history
+
+**Clean up history**, at the foot of the sidebar, lists every run with a checkbox. Pick runs
+one by one, or use **Finished demos & replays**, **All finished**, or **None**, then choose
+**Remove**. **Run details** on a run's page has the same option as **Remove from history…**.
+
+Removing moves the whole run folder to `runs/.trash/`, inside this project and still covered
+by `.gitignore`. A removed run leaves the sidebar, the CLI, and replay, but nothing in it
+changes. **Restore** puts it back as it was. **Delete removed runs permanently…** asks once
+more, then erases the removed folders from this computer; that can't be undone. You can
+also empty `runs/.trash/` yourself while the dashboard is stopped.
+
+Some runs are kept back, with the reason shown in the dialog:
+
+- A run with a task running or queued, or one a terminal command is using.
+- A run that an unfinished replay still reads. Remove the replay at the same time and both go.
+
+A guarded copy or an upgrade copies what it needs when it is created, so removing the run it
+came from does not affect it. Its **Copied from** line keeps the old run ID.
 
 ## Local access and recovery
 

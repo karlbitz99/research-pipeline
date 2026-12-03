@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -78,6 +79,8 @@ REVISION_INPUTS = ("report.md", "04_evidence/evidence.json", "03_read/documents.
 SAFE_FOLDERS = {*STAGES, "recordings", "factory", "reviews"}
 SHORT_SOURCE_CHARS = 1500
 COVERAGE = "03_read/coverage.json"  # Holds the reviewer's coverage decision, not an edit.
+# Removed runs wait here. RUN_ID cannot name it, and listings only look one level down.
+TRASH = ".trash"
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
 
 
@@ -162,6 +165,10 @@ class EditArtifact(RequestModel):
     path: str = Field(min_length=1, max_length=500)
     content: str = Field(max_length=200000)
     expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class HistoryChange(RequestModel):
+    run_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 def timestamp() -> str:
@@ -912,6 +919,101 @@ class Dashboard:
         records = [read_json(path) for path in sorted((run / "factory/follow-up-skips").glob("*.json"))]
         return {record["after_sha256"]: record["before_sha256"] for record in records}
 
+    # History cleanup. Removing moves the whole run folder into runs/.trash, where the run list,
+    # the CLI and every run lookup stop seeing it, so it can come back intact until it is purged.
+    def removed(self) -> list[dict]:
+        items = []
+        for path in (self.root / "runs" / TRASH).glob("*/manifest.json"):
+            try:
+                manifest = read_record(path, RunManifest)
+                note = path.parent.parent / f"{path.parent.name}.json"
+                items.append({"run_id": path.parent.name,
+                              "question": read_json(path.parent / "brief.json").get("question", "Untitled"),
+                              "mode": manifest.mode, "status": manifest.status,
+                              "started_at": manifest.started_at,
+                              "removed_at": read_json(note).get("removed_at") if note.is_file() else None})
+            except (PipelineError, OSError, ValueError):
+                continue
+        return sorted(items, key=lambda item: item["removed_at"] or "", reverse=True)
+
+    def replay_readers(self) -> dict[str, set[str]]:
+        """Unfinished replays read reviewed edits from their source run as they go."""
+        readers: dict[str, set[str]] = {}
+        for path in (self.root / "runs").glob("*/manifest.json"):
+            try:
+                manifest = read_record(path, RunManifest)
+            except (PipelineError, OSError):
+                continue
+            if manifest.replay_source and manifest.status != "complete":
+                readers.setdefault(Path(manifest.replay_source).name, set()).add(path.parent.name)
+        return readers
+
+    def remove_runs(self, payload: HistoryChange) -> dict:
+        trash, removed, skipped = self.root / "runs" / TRASH, [], []
+        with self.lock:  # Held so no task can be queued for a run while it moves.
+            readers = self.replay_readers()
+            replays = set().union(*readers.values())
+            wanted = list(dict.fromkeys(payload.run_ids))
+            for run_id in sorted(wanted, key=lambda item: item not in replays):
+                try:
+                    run = self.locate(run_id)
+                    if self.active_job(run_id):
+                        raise RequestError("It has a task running or queued.")
+                    if readers.get(run_id, set()) - set(wanted):
+                        raise RequestError("An unfinished replay still reads it. Remove the replay too.")
+                    target = within(trash, run_id)
+                    if target.exists():
+                        raise RequestError("A removed run with this ID already exists.")
+                    trash.mkdir(exist_ok=True)
+                    with run_lock(run):  # Refuses while a terminal command uses the run.
+                        run.rename(target)
+                    write_json(trash / f"{run_id}.json", {"removed_at": timestamp()})
+                    removed.append(run_id)
+                except (RequestError, PipelineError, OSError) as exc:
+                    skipped.append({"run_id": run_id, "reason": str(exc) if isinstance(exc, RequestError)
+                                    else safe_error(exc)})
+        return {"removed": removed, "skipped": skipped}
+
+    def restore_runs(self, payload: HistoryChange) -> dict:
+        trash, restored, skipped = self.root / "runs" / TRASH, [], []
+        with self.lock:
+            for run_id in dict.fromkeys(payload.run_ids):
+                try:
+                    source = self.removed_run(run_id)
+                    target = within(self.root / "runs", run_id)
+                    if target.exists():
+                        raise RequestError("A run with this ID is already in your history.")
+                    source.rename(target)
+                    (trash / f"{run_id}.json").unlink(missing_ok=True)
+                    restored.append(run_id)
+                except (RequestError, PipelineError, OSError) as exc:
+                    skipped.append({"run_id": run_id, "reason": str(exc) if isinstance(exc, RequestError)
+                                    else safe_error(exc)})
+        return {"restored": restored, "skipped": skipped}
+
+    def purge_runs(self, payload: HistoryChange) -> dict:
+        """Permanently delete removed runs. Only runs already in the trash can be purged."""
+        trash, deleted, skipped = self.root / "runs" / TRASH, [], []
+        with self.lock:
+            for run_id in dict.fromkeys(payload.run_ids):
+                try:
+                    shutil.rmtree(self.removed_run(run_id))
+                    (trash / f"{run_id}.json").unlink(missing_ok=True)
+                    deleted.append(run_id)
+                except (RequestError, PipelineError, OSError) as exc:
+                    skipped.append({"run_id": run_id, "reason": str(exc) if isinstance(exc, RequestError)
+                                    else safe_error(exc)})
+        return {"deleted": deleted, "skipped": skipped}
+
+    def removed_run(self, run_id: str) -> Path:
+        trash = self.root / "runs" / TRASH
+        if not RUN_ID.fullmatch(run_id) or (trash / run_id).is_symlink():
+            raise RequestError("Invalid run ID.")
+        path = within(trash, run_id)
+        if not (path / "manifest.json").is_file():
+            raise RequestError("It is not among the removed runs.")
+        return path
+
     def source_text(self, run: Path, authored: bool) -> dict[str, dict]:
         """Describe saved text so a reviewer can spot cookie banners and catalogue stubs.
 
@@ -1061,7 +1163,7 @@ class Dashboard:
             except (PipelineError, OSError):
                 continue
         runs.sort(key=lambda item: item["modified"], reverse=True)
-        result = {"runs": runs, "credentials": {
+        result = {"runs": runs, "removed": self.removed(), "credentials": {
             "hugging_face": bool(os.environ.get("HF_TOKEN")),
             "serpapi": bool(os.environ.get("SERPAPI_API_KEY")),
         }, "profile": {"model": os.environ.get("HF_MODEL_ID", "Qwen/Qwen3-32B:deepinfra"),
@@ -1169,6 +1271,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, app.edit(match[1], EditArtifact.model_validate(data)))
             if match := re.fullmatch(r"/api/runs/([^/]+)/documents", path):
                 return self.json(202, app.add_document(match[1], DocumentUpload.model_validate(data)))
+            if match := re.fullmatch(r"/api/history/(remove|restore|purge)", path):
+                change = {"remove": app.remove_runs, "restore": app.restore_runs, "purge": app.purge_runs}
+                return self.json(200, change[match[1]](HistoryChange.model_validate(data)))
             raise RequestError("Not found.", 404)
         except Exception as exc:
             self.error(exc)

@@ -131,6 +131,71 @@ async function chooseRun(id) {
     if (data.report_available) await openReport();
   } catch (error) { if (ticket === detailTicket) { toast(error.message, true); $("#workspace").replaceChildren(el("p", {}, error.message)); } }
 }
+// History cleanup. Removing moves runs into a hidden folder in this project, where they wait
+// until the reviewer restores them or deletes them for good. Nothing leaves this computer.
+let historyPicks = new Set(), historyNote = "", purgeArmed = false;
+function openHistory(preselect = null) {
+  if (!state) return;
+  closeRunsMenu(); historyPicks = new Set(preselect ? [preselect] : []); historyNote = ""; purgeArmed = false;
+  renderHistory(); $("#history-dialog").showModal();
+}
+function renderHistory() {
+  const dialog = $("#history-dialog"), removed = state.removed ?? [];
+  const runs = state.runs.filter(run => !run.busy);
+  historyPicks = new Set([...historyPicks].filter(id => runs.some(run => run.run_id === id)));
+  const remove = button("", () => changeHistory("remove", [...historyPicks]), "button danger", busy, "history-remove");
+  const sync = () => {
+    remove.textContent = historyPicks.size ? `Remove ${historyPicks.size} run${historyPicks.size === 1 ? "" : "s"}` : "Remove selected";
+    remove.disabled = busy || !historyPicks.size;
+    for (const box of dialog.querySelectorAll("[data-pick]")) box.checked = historyPicks.has(box.dataset.pick);
+  };
+  const pick = (test) => () => { historyPicks = new Set(runs.filter(test).map(run => run.run_id)); sync(); };
+  const meta = run => [run.status === "running" ? "Stopped early" : statusLabels[run.status], run.mode !== "live" && modeLabel(run.mode), date(run.started_at)].filter(Boolean).join(" · ");
+  const groups = [["live", "Research"], ["practice", "Demos & replays"]].map(([kind, label]) => [label, state.runs.filter(run => kindOf(run) === kind)]).filter(([, items]) => items.length);
+  const list = el("div", {class: "history-list", role: "group", "aria-label": "Runs in your history"}, groups.length ? groups.flatMap(([label, items]) => [el("h3", {}, label), ...items.map(run =>
+    el("div", {class: "history-item"}, el("label", {},
+      el("input", {type: "checkbox", "data-pick": run.run_id, "data-key": `pick:${run.run_id}`, disabled: run.busy, onchange: event => { if (event.target.checked) historyPicks.add(run.run_id); else historyPicks.delete(run.run_id); sync(); }}),
+      el("span", {}, run.question, el("small", {}, run.busy ? "Working · can’t be removed until it stops" : meta(run))))))]) : el("p", {class: "muted"}, "Your history is empty."));
+  const trash = removed.length === 0 ? [] : [el("h3", {}, `Removed (${removed.length})`),
+    el("div", {class: "history-list"}, ...removed.map(run => el("div", {class: "history-item"},
+      el("div", {}, run.question, el("small", {}, [run.removed_at && `Removed ${date(run.removed_at)}`, run.mode !== "live" && modeLabel(run.mode)].filter(Boolean).join(" · "))),
+      button("Restore", () => changeHistory("restore", [run.run_id]), "button small", busy, `restore:${run.run_id}`)))),
+    purgeArmed ? el("div", {class: "notice red", role: "alert"},
+      el("p", {}, el("strong", {}, `Delete ${removed.length} removed run${removed.length === 1 ? "" : "s"} for good?`), ` Their files are erased from this computer and can’t be restored.`),
+      el("div", {class: "action-row"}, button("Delete permanently", () => changeHistory("purge", removed.map(run => run.run_id)), "button danger", busy, "history-purge"),
+        button("Keep them", () => { purgeArmed = false; renderHistory(); dialog.querySelector('[data-key="history-arm"]')?.focus(); }, "button", false, "history-keep")))
+      : button("Delete removed runs permanently…", () => { purgeArmed = true; renderHistory(); dialog.querySelector('[data-key="history-keep"]')?.focus(); }, "button small danger", busy, "history-arm")];
+  keepFocus(() => dialog.replaceChildren(
+    el("div", {class: "dialog-heading"}, el("span", {class: "eyebrow"}, "Clean up history"), iconButton("close", "Close", () => dialog.close())),
+    el("h2", {id: "history-title"}, "Choose runs to remove"),
+    el("p", {}, "Removed runs leave your list and wait in a hidden folder in this project (runs/.trash). You can restore them until you delete them for good."),
+    el("div", {class: "action-row"}, el("span", {class: "muted"}, "Select:"),
+      button("Finished demos & replays", pick(run => kindOf(run) === "practice" && run.status === "complete"), "button small"),
+      button("All finished", pick(run => run.status === "complete"), "button small"),
+      button("None", pick(() => false), "button small")),
+    list,
+    el("div", {class: "action-row"}, remove, button("Close", () => dialog.close(), "button")),
+    el("p", {class: "muted", role: "status"}, historyNote),
+    ...trash));
+  sync();
+}
+async function changeHistory(kind, ids) {
+  if (busy || !ids.length) return; busy = true; renderHistory();
+  try {
+    const result = await api(`/api/history/${kind}`, {run_ids: ids});
+    const done = result.removed || result.restored || result.deleted || [];
+    const verb = {remove: "Removed", restore: "Restored", purge: "Deleted"}[kind];
+    historyNote = [done.length && `${verb} ${done.length} run${done.length === 1 ? "" : "s"}.`,
+      ...result.skipped.map(item => `Kept “${state.runs.find(run => run.run_id === item.run_id)?.question || item.run_id}”: ${item.reason}`)].filter(Boolean).join(" ");
+    if (kind === "remove" && done.includes(selected)) { dirty = false; showNew(); }
+    purgeArmed = false;
+    state = await api("/api/state"); renderRuns();
+  } catch (error) { historyNote = error.message; }
+  finally {
+    busy = false; const dialog = $("#history-dialog");
+    if (dialog.open) { renderHistory(); if (!dialog.contains(document.activeElement)) dialog.querySelector('[role="status"]')?.previousElementSibling?.querySelector("button:not(:disabled)")?.focus(); }
+  }
+}
 function kindOf(run) { return run.mode === "live" ? "live" : "practice"; }
 function runGroup(run) {
   if (run.busy) return "On the track";
@@ -320,6 +385,11 @@ function drawRun() {
   const failedJob = data.jobs.at(-1)?.status === "failed" ? data.jobs.at(-1) : null;
   const status = runningJob ? "running" : manifest.status;
   const noScope = !manifest.reviews.some(review => review.stage === "01_scope");
+  // Redraw everything around a track that is already on the page, never the track itself:
+  // taking it out mid-animation and putting it back left Safari with blank areas or a blank window.
+  const page = $("#workspace > .run"), kept = $("#relay-board");
+  const keep = !!page && kept?.parentNode === page && kept.dataset.mode === "run";
+  const spot = keep ? document.createComment("relay") : relayBoard(data.stages);
   const root = el("div", {class: "run"},
     el("header", {class: "run-heading"}, el("h1", {}, data.question),
       data.report_available && button([icon("report"), "Read report"], () => openReport(), `button${manifest.status === "complete" && tab !== "report" ? " primary" : ""}`, false, "read-report"),
@@ -337,7 +407,7 @@ function drawRun() {
       el("p", {}, "This run keeps its original report generator. New runs use structured reports with source traceability. Create a copy to use the new generator with this approved Scope; later stages may need new model responses."),
       button("Create automated copy", () => confirmRerun(null, "guarded_copy"), "button small", busy || !!runningJob || noScope)),
     (manifest.error || (failedJob && !runningJob && manifest.status !== "complete")) && el("div", {class: "notice red run-error", role: "alert", tabindex: "-1"}, data.diagnostic?.message || manifest.error || failedJob.error),
-    relayBoard(data.stages),
+    spot,
     el("div", {class: "run-layout"},
       el("section", {class: "card stage-panel", "aria-label": "Stage detail", tabindex: "-1"},
         el("div", {class: "panel-heading"}, el("div", {}, el("span", {class: "eyebrow"}, tab === "report" ? "Final export" : `Stage ${stageIndex + 1} · ${stage.label} · ${stage.kind}`),
@@ -346,7 +416,11 @@ function drawRun() {
         tabs(data),
         el("div", {class: "panel-body", id: "panel-body", role: "tabpanel", "aria-labelledby": `tab-${tab}`}), controls(data, runningJob)),
       rail(data)));
-  $("#workspace").replaceChildren(root);
+  if (keep) {
+    const parts = [...root.childNodes], at = parts.indexOf(spot);
+    for (const node of [...page.childNodes]) if (node !== kept) node.remove();
+    kept.before(...parts.slice(0, at)); kept.after(...parts.slice(at + 1));
+  } else $("#workspace").replaceChildren(root);
   paintRelay(data);
   renderPanel();
   followWork();
@@ -477,7 +551,8 @@ function rail(data) {
         fact("Generation", manifest.generation),
         fact("Runtime", [data.guardrails ? "Source guardrails" : "Legacy runtime", manifest.report_format === "structured-v1" && "structured report"].filter(Boolean).join(", ")),
         fact("Return laps", data.guardrails ? "One source-recovery round and one evidence follow-up, within shared limits" : "At most one follow-up discovery round")),
-      button("Inspect run manifest", () => loadArtifact("manifest.json"), "button small"))));
+      el("div", {class: "action-row"}, button("Inspect run manifest", () => loadArtifact("manifest.json"), "button small"),
+        button("Remove from history…", () => openHistory(data.run_id), "button small danger", busy || data.jobs.some(job => ["queued", "running"].includes(job.status)))))));
 }
 function renderPanel() {
   const panel = $("#panel-body"); if (!panel || !current) return;
@@ -522,10 +597,18 @@ function renderPanel() {
       if (stageIndex === 2 && current.source_counts.short && current.manifest.schema_version < 4) contents.push(el("div", {class: "notice amber"},
         el("strong", {}, `${current.source_counts.short} of ${current.source_counts.usable} usable sources ${current.source_counts.short === 1 ? "has" : "have"} very little text`),
         el("p", {}, "A cookie banner, login wall, or catalogue page still counts as usable. Check the marked sources below before you approve.")));
+      // Read works down the selected list, then the reserves, and stops once coverage is met, so
+      // order decides what gets read. New choices go to the front of the unread sources.
+      const line = new Map(inventory.sources.filter(source => source.status === "discovered").map((source, i) => [source.id, i + 1]));
+      if (stageIndex === 1 && canSwap()) contents.push(el("p", {class: "muted"}, line.size < inventory.sources.length
+        ? "Sources already read stay. Read then tries the new sources in this order, then the reserves, until the follow-up has enough. Use this source puts a reserve ahead of the other new sources; Move to reserves sends one to the back of the line."
+        : `Read goes down this list, then the reserves, and stops once ${current.manifest.settings.limits.target_sources} sources have usable text. Use this source puts a reserve at the top so it’s read first; Move to reserves sends one to the back of the line.`));
       contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
+        stageIndex === 1 && canSwap() && line.has(source.id) && pill(`Read order ${line.get(source.id)}`),
         stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
         el("h3", {}, source.title), externalLink(source.location, source.location),
         stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.note),
+        stageIndex === 1 && canSwap() && source.status === "discovered" && button("Move to reserves", () => moveSource(source.id, false), "button small", busy || dirty || inventory.sources.length < 2, `reserve:${source.id}`),
         stageIndex === 2 && extractedText(current.source_text[source.id]),
         stageIndex === 2 && current.files.some(file => file.path === `03_read/texts/${source.id}.md`) && button("Inspect extracted text", () => {
           const file = current.files.find(file => file.path.startsWith("03_read/texts/") && file.path.includes(source.id));
@@ -535,8 +618,11 @@ function renderPanel() {
         `Word matching chose which segments Evidence sees, and it can miss a passage that uses different words. Open a source's text to see what was left out${canPin() ? " and add it" : ""}.`));
       if (stageIndex === 1) {
         contents.push(el("div", {class: "notice"}, "Search snippets are discovery metadata. Evidence is extracted only after source pages have been read."));
-        if (inventory.candidates?.length) contents.push(el("h3", {}, `${inventory.candidates.length} reserve candidates`), el("p", {class: "muted"}, "Read tries these in order when coverage is insufficient, within the download and source caps. Ranking is a heuristic for review."),
-          ...inventory.candidates.map(source => el("article", {class: "source-card"}, el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, source.rank_reason))));
+        const full = inventory.sources.length >= current.manifest.settings.limits.sources;
+        if (inventory.candidates?.length) contents.push(el("h3", {}, `${inventory.candidates.length} reserve candidates`), el("p", {class: "muted"}, `Read tries these in order when coverage is insufficient, within the download and source caps. Ranking weighs matching words and a small domain preference; it does not judge quality.${canSwap() && full ? ` All ${inventory.sources.length} source slots are in use, so move a selected source to the reserves first.` : ""}`),
+          ...inventory.candidates.map((source, i) => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(`Reserve ${i + 1}`), el("span", {class: "muted mono"}, source.id)),
+            el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, source.rank_reason),
+            canSwap() && button("Use this source", () => moveSource(source.id, true), "button small", busy || dirty || full, `use:${source.id}`))));
       }
       if (inventory.replacements?.length) contents.push(el("h3", {}, "Replacement history"), el("ul", {}, inventory.replacements.map(change => el("li", {}, `${change.source_id || "Coverage"} → ${change.replacement_id}: ${change.reason}`))));
     }
@@ -599,6 +685,33 @@ function extractedText(text) {
   if (!text?.characters) return null;
   return [el("p", {class: "muted"}, `${text.characters.toLocaleString()} characters available to Evidence${text.pinned.length ? ` · ${text.pinned.length} added by you` : ""}`),
     text.short && el("blockquote", {class: "source-opening"}, text.opening, text.characters > text.opening.length && "…")];
+}
+// At the Discover gate the reviewer can trade a selected source for a reserve. Read takes the
+// saved lists as they are, and the server checks every save.
+function canSwap() {
+  const {manifest} = current;
+  return current.guardrails && manifest.status === "awaiting_review" && manifest.pending_stage === "02_discover"
+    && current.editable.includes("02_discover/sources.json");
+}
+async function moveSource(id, use) {
+  if (busy || dirty) return; busy = true;
+  const url = `/api/runs/${encodeURIComponent(selected)}/artifact`, path = "02_discover/sources.json";
+  try {
+    const file = await api(`${url}?path=${encodeURIComponent(path)}`);
+    if (file.truncated) throw new Error("The source list is too large to edit here.");
+    const inventory = JSON.parse(file.content), from = use ? "candidates" : "sources";
+    const source = inventory[from].find(item => item.id === id);
+    if (!source) throw new Error("That source moved. Check the current lists.");
+    inventory[from] = inventory[from].filter(item => item.id !== id);
+    if (use) { // Ahead of the unread choices, behind anything a follow-up carries over as read.
+      const at = inventory.sources.findIndex(item => item.status === "discovered");
+      inventory.sources.splice(at < 0 ? inventory.sources.length : at, 0, source);
+    } else inventory.candidates.push(source); // Last, so Read tries the other reserves first.
+    await api(url, {path, content: JSON.stringify(inventory, null, 2) + "\n", expected_sha256: file.sha256});
+    toast(use ? `“${source.title}” will be read first.` : `“${source.title}” moved to the end of the reserves.`);
+    await refresh(true);
+  } catch (error) { toast(error.message, true); }
+  finally { busy = false; if (current && !editing) renderRun(); }
 }
 function canPin() {
   return current.manifest.schema_version >= 4 && current.editable.includes("03_read/sources.json");
@@ -1075,6 +1188,7 @@ function openGuide() { $("#guide").showModal(); showGuide(0); $("#guide-next").f
 // On a phone the guide opens from the Runs menu. Close the menu afterwards, so focus has somewhere to return to.
 $("#guide").addEventListener("close", () => { if ($("#sidebar").classList.contains("open")) { closeRunsMenu(); $("#runs-toggle").focus(); } });
 $("#guide-button").addEventListener("click", openGuide);
+$("#history-button").addEventListener("click", () => openHistory());
 $("#close-guide").addEventListener("click", () => $("#guide").close());
 $("#guide-back").addEventListener("click", () => { showGuide(guideStep - 1); if (guideStep === 0) $("#guide-next").focus(); });
 $("#guide-next").addEventListener("click", () => { if (guideStep === document.querySelectorAll(".guide-step").length - 1) $("#guide").close(); else showGuide(guideStep + 1); });

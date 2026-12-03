@@ -876,6 +876,10 @@ def test_loopback_http_requires_session_and_same_origin(dashboard):
         assert wait_job(dashboard, result["job"])["status"] == "finished"
         assert request("GET", "/.env", **auth)[0] == 404
         assert request("GET", "/api/runs/not-a-run", **auth)[0] == 404
+        assert request("POST", "/api/history/remove", {"run_ids": []}, **auth)[0] == 422
+        status, _, body = request("POST", "/api/history/remove", {"run_ids": [result["run_id"]]}, **auth)
+        assert status == 200 and json.loads(body)["removed"] == [result["run_id"]]
+        assert request("GET", f"/api/runs/{result['run_id']}", **auth)[0] == 404
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -1016,3 +1020,47 @@ def test_draft_and_its_citations_are_available_at_the_draft_gate(dashboard):
     assert draft["traceability"]["issues"] == []
     item = draft["traceability"]["items"][0]
     assert item["claim"] and item["excerpt"] in item["segment_text"] and item["source"]["title"]
+
+
+def history(app, name, *run_ids):
+    change = server.HistoryChange(run_ids=list(run_ids))
+    return {"remove": app.remove_runs, "restore": app.restore_runs, "purge": app.purge_runs}[name](change)
+
+
+def test_history_cleanup_removes_restores_and_purges_runs(dashboard, workspace):
+    kept, dropped = start(dashboard, guided=False), start(dashboard, guided=False, fixture="urban-trees")
+    question = dashboard.detail(kept)["question"]
+    assert history(dashboard, "remove", kept, dropped) == {"removed": [kept, dropped], "skipped": []}
+    state = dashboard.state()
+    assert not {kept, dropped} & {run["run_id"] for run in state["runs"]}
+    assert {item["run_id"]: item["question"] for item in state["removed"]}[kept] == question
+    assert all(item["removed_at"] for item in state["removed"])
+    with pytest.raises(server.RequestError):
+        dashboard.detail(kept)
+
+    assert history(dashboard, "restore", kept)["restored"] == [kept]
+    assert dashboard.detail(kept)["manifest"]["status"] == "complete"
+    assert not (workspace / "runs/.trash" / f"{kept}.json").exists()
+    # Purge reaches only removed runs, never one still in the history.
+    assert history(dashboard, "purge", kept)["skipped"][0]["reason"] == "It is not among the removed runs."
+    assert history(dashboard, "purge", dropped)["deleted"] == [dropped]
+    assert not (workspace / "runs/.trash" / dropped).exists()
+    assert dashboard.state()["removed"] == [] and (workspace / "runs" / kept / "manifest.json").exists()
+    assert history(dashboard, "restore", "../" + kept)["skipped"][0]["reason"] == "Invalid run ID."
+
+
+def test_history_cleanup_keeps_runs_that_are_busy_or_still_read(dashboard):
+    run_id = start(dashboard, guided=False)
+    dashboard.jobs["busy"] = {"id": "busy", "run_id": run_id, "target_run_id": run_id,
+                              "status": "running", "pause": threading.Event()}
+    assert history(dashboard, "remove", run_id)["skipped"][0]["reason"] == "It has a task running or queued."
+    del dashboard.jobs["busy"]
+
+    replayed = action(dashboard, run_id, "replay")["target_run_id"]
+    manifest = dashboard.manifest(replayed)
+    manifest.status = "failed"  # An unfinished replay still reads its source run's reviewed edits.
+    write_json(dashboard.locate(replayed) / "manifest.json", manifest)
+    result = history(dashboard, "remove", run_id)
+    assert result["removed"] == [] and "replay" in result["skipped"][0]["reason"]
+    # Removing both moves the replay first, so the pair leaves together.
+    assert history(dashboard, "remove", run_id, replayed)["removed"] == [replayed, run_id]

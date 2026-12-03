@@ -69,6 +69,8 @@ Uncheck **Pause for my review at each stage** to run automatically. Insufficient
 coverage still pauses at Read: find replacements, add a document, or accept limited
 coverage with a reason. Without any readable source text, Evidence cannot proceed.
 Saved runs stay in the sidebar, and you can close the dashboard at a review and continue later.
+**Clean up history** removes old runs from the list. They wait in an ignored trash folder until
+you restore them or delete them for good.
 The pages work on a phone-sized window and follow your light or dark setting.
 
 The dashboard is for one person on one computer. API keys stay on the local server. See the
@@ -240,7 +242,7 @@ They were recorded with Python 3.11.8. See the [example notes](examples/README.m
 
 As of 2 December 2026:
 
-- **Tests:** 172 pytest checks and 25 Node dashboard progress checks passed. They run without
+- **Tests:** 177 pytest checks and 25 Node dashboard progress checks passed. They run without
   credentials or live API calls; pytest also runs the Node checks when Node is installed.
 - **Local live runs:** five have finished, two on the current version (schema 4). Their
   private run directories are not included in the repository; see the [validation record](docs/validation.md).
