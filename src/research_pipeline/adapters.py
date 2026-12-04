@@ -285,14 +285,15 @@ class Recorder:
         error = RetryableError if response.get("retryable") else PipelineError
         raise error(response["error"])
 
-    def model(self, stage: str, messages: list[dict], schema: type[BaseModel], validator=None) -> BaseModel:
+    def model(self, stage: str, messages: list[dict], schema: type[BaseModel], validator=None,
+              max_tokens: int | None = None) -> BaseModel:
         settings = self.manifest.settings
         for attempt in range(2):
             request = {
                 "stage": stage, "model": settings.model, "provider": settings.provider,
                 "messages": messages, "schema_name": schema.__name__,
                 "schema": strict_schema(schema.model_json_schema()), "temperature": settings.temperature,
-                "max_tokens": settings.limits.max_output_tokens, "attempt": attempt,
+                "max_tokens": max_tokens or settings.limits.max_output_tokens, "attempt": attempt,
             }
             try:
                 result = self.call("model", request)

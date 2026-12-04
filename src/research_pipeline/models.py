@@ -2,13 +2,18 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 STAGES = ("01_scope", "02_discover", "03_read", "04_evidence", "05_draft", "06_verify")
 SELECTIONS = 6
 MAX_SELECTIONS = 20
 # The report and dashboard draw a distinct mark for each of up to six follow-up questions.
 MAX_FOLLOW_UPS = 6
+# Scope plans three subquestions, and the reply budget a user sets is sized for that many.
+BASE_QUESTIONS = 3
+# Evidence picks quotes for each research question and Draft writes about each, so their replies
+# grow with the questions. Scope writes the questions; Verify reviews the draft as a whole.
+SCALED_STAGES = ("04_evidence", "05_draft")
 
 
 class Record(BaseModel):
@@ -25,11 +30,34 @@ class Limits(Record):
     retry_wait_seconds: int = Field(default=30, ge=0, le=30)
     model_requests: int = Field(default=16, ge=1, le=200)
     followup_rounds: int = Field(default=1, ge=0, le=1)
+    # The budget for one model reply, sized for BASE_QUESTIONS research questions.
     max_output_tokens: int = Field(default=2000, ge=256, le=8000)
+    # Evidence and Draft replies may grow with extra research questions up to this many tokens.
+    output_token_ceiling: int = Field(default=8000, ge=256, le=16000)
     context_chars: int = Field(default=60000, ge=4000, le=200000)
     source_chars: int = Field(default=6000, ge=1000, le=16000)
     min_source_prose: int = Field(default=1200, ge=0, le=20000)
     download_bytes: int = Field(default=10_000_000, ge=1024, le=50_000_000)
+
+    @model_validator(mode="after")
+    def ceiling_covers_budget(self):
+        if self.output_token_ceiling < self.max_output_tokens:
+            raise ValueError("The output-token ceiling cannot be lower than the output tokens "
+                             "per reply.")
+        return self
+
+
+def output_token_budget(limits: Limits, stage: str, questions: int) -> int:
+    """The tokens one model reply may use at this stage.
+
+    max_output_tokens covers BASE_QUESTIONS research questions. At Evidence and Draft each
+    question beyond that adds the same share again (a third, with three), up to the ceiling.
+    Fewer questions never lower the budget.
+    """
+    if stage not in SCALED_STAGES or questions <= BASE_QUESTIONS:
+        return limits.max_output_tokens
+    scaled = -(-limits.max_output_tokens * questions // BASE_QUESTIONS)  # Round up.
+    return min(limits.output_token_ceiling, scaled)
 
 
 class Settings(Record):

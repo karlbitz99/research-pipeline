@@ -10,7 +10,7 @@ from .compat import is_legacy
 from .engine import Runtime, derive_run, make_run, run_lock, stage_name
 from .engine import replay as replay_run
 from .engine import rerun as rerun_stage
-from .models import ResearchBrief, RunManifest, Settings
+from .models import BASE_QUESTIONS, SCALED_STAGES, ResearchBrief, RunManifest, Settings
 from .storage import PipelineError, read_json, read_record, safe_error, within
 
 app = typer.Typer(no_args_is_help=True, help="Inspectable research with LangGraph + ICM.")
@@ -39,6 +39,15 @@ def show(runtime: Runtime) -> None:
         typer.echo(f"Stage: {manifest.pending_stage}")
         for path in runtime.authoritative(manifest.pending_stage):
             typer.echo(f"  {path}")
+    if manifest.pending_stage in SCALED_STAGES and hasattr(runtime, "reply_budget"):
+        limits = manifest.settings.limits
+        try:  # A handoff being edited may not parse yet; the budget line is only a hint.
+            budget, questions = runtime.reply_budget(manifest.pending_stage), runtime.research_questions()
+            typer.echo(f"Reply budget: {budget:,} output tokens for {questions} research questions "
+                       f"({limits.max_output_tokens:,} covers {BASE_QUESTIONS}; "
+                       f"ceiling {limits.output_token_ceiling:,}).")
+        except PipelineError:
+            pass
     if manifest.status == "complete":
         typer.echo(f"Report: {runtime.run / 'report.md'}")
     else:
@@ -94,7 +103,10 @@ def run(
     target_sources: Annotated[int, typer.Option(min=1, max=50)] = 3,
     max_fetch_calls: Annotated[int, typer.Option(min=1, max=200)] = 8,
     candidate_pool: Annotated[int, typer.Option(min=1, max=200)] = 10,
-    max_output_tokens: Annotated[int, typer.Option(min=256, max=8000)] = 4000,
+    max_output_tokens: Annotated[int, typer.Option(
+        min=256, max=8000, help="Output tokens per model reply, sized for three research questions")] = 4000,
+    output_token_ceiling: Annotated[int, typer.Option(
+        min=256, max=16000, help="Most output tokens an Evidence or Draft reply may grow to")] = 8000,
     min_source_prose: Annotated[int, typer.Option(
         min=0, max=20000, help="Characters of full sentences a web source needs to count; 0 counts any text")] = 1200,
     auto_approve: bool = False,
@@ -114,6 +126,7 @@ def run(
         settings.limits.fetch_requests = max_fetch_calls
         settings.limits.candidate_pool = candidate_pool
         settings.limits.max_output_tokens = max_output_tokens
+        settings.limits.output_token_ceiling = output_token_ceiling
         settings.limits.min_source_prose = min_source_prose
         root = workspace()
         target = make_run(root, ResearchBrief(question=question, audience=audience), mode, settings, input)
@@ -191,6 +204,7 @@ def rerun(
     max_sources: Annotated[int | None, typer.Option(min=1, max=50)] = None,
     candidate_pool: Annotated[int | None, typer.Option(min=1, max=200)] = None,
     max_output_tokens: Annotated[int | None, typer.Option(min=256, max=8000)] = None,
+    output_token_ceiling: Annotated[int | None, typer.Option(min=256, max=16000)] = None,
 ) -> None:
     """Preserve history and regenerate a stage and its dependents using current instructions."""
     try:
@@ -200,7 +214,8 @@ def rerun(
             runtime = rerun_stage(root, target, stage_name(from_stage), auto_approve,
                                   max_model_calls, max_search_calls, max_fetch_calls=max_fetch_calls,
                                   target_sources=target_sources, max_sources=max_sources,
-                                  candidate_pool=candidate_pool, max_output_tokens=max_output_tokens)
+                                  candidate_pool=candidate_pool, max_output_tokens=max_output_tokens,
+                                  output_token_ceiling=output_token_ceiling)
         show(runtime)
     except Exception as exc:
         fail(exc)
@@ -222,6 +237,8 @@ def upgrade(run_id: str, input: Path | None = None,
         settings.limits.candidate_pool = max(10, target_sources)
         settings.limits.search_requests = max(5, settings.limits.search_requests)
         settings.limits.max_output_tokens = max(4000, settings.limits.max_output_tokens)
+        settings.limits.output_token_ceiling = max(settings.limits.output_token_ceiling,
+                                                   settings.limits.max_output_tokens)
         document = None
         if input is not None:
             path = input.expanduser().resolve()

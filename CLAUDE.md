@@ -42,8 +42,8 @@ LangGraph decides what runs next; ICM (Interpretable Context Methodology) files 
 
 `implementation_hash()` covers every top-level `src/research_pipeline/*.py` file. Each run records it, so **any edit to those files, even a comment, means runs created with the previous code can no longer be resumed, rerun, or replayed** ("No trusted runtime is bundled"), unless that version is bundled under `legacy/`.
 
-- `legacy/v1` through `legacy/v5` are byte-for-byte snapshots pinned by the hashes in `VERSIONS` in `compat.py`; `legacy/workspace_v*` holds their contracts. Never edit, lint-fix, or reformat any of it. Changed Python fails an integrity check; changed contracts are not hash-checked and would silently alter old runs. Watch for `ruff check --fix .`, which includes this directory.
-- The current schema-6 runtime is not bundled. Before editing it once real runs exist, copy the outgoing `src/research_pipeline/*.py` and contracts to `legacy/v6` and `legacy/workspace_v6`, then register the hash in `VERSIONS`.
+- `legacy/v1` through `legacy/v6` are byte-for-byte snapshots pinned by the hashes in `VERSIONS` in `compat.py`; `legacy/workspace_v*` holds their contracts. Never edit, lint-fix, or reformat any of it. Changed Python fails an integrity check; changed contracts are not hash-checked and would silently alter old runs. Watch for `ruff check --fix .`, which includes this directory.
+- The current schema-7 runtime is not bundled. Before editing it once real runs exist, copy the outgoing `src/research_pipeline/*.py` and contracts to `legacy/v7` and `legacy/workspace_v7`, then register the hash in `VERSIONS`.
 - The dashboard and CLI read `stages/` live but use the installed Python. Edit contracts last, then rebuild and restart straight away, and start no live run in between.
 - `research upgrade RUN_ID` is the other route for an old run: it makes a new guarded copy that inherits the approved Scope.
 - `examples/` were recorded with the schema-4 runtime and replay through `legacy/v4`, with a byte-identical report required. `check_submission.py --publish-examples` overwrites them.
