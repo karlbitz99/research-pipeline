@@ -7,9 +7,8 @@ project_name = "research-relay"
 bundle = "com.example"
 version = "0.1.0"
 author = "Research Relay contributors"
-# Briefcase requires a PEP 639 license. The repository has none yet; replace this
-# placeholder when one is chosen.
-license = "LicenseRef-Proprietary"
+# Briefcase requires a PEP 639 license; this matches the repository's LICENSE.
+license = "MIT"
 
 [tool.briefcase.app.researchrelay]
 formal_name = "Research Relay"

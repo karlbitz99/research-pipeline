@@ -358,3 +358,7 @@ The display name is Research Relay. The command is still `research` and the pack
   [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts).
 - [Hugging Face structured outputs](https://huggingface.co/docs/inference-providers/en/guides/structured-output).
 - [SerpApi Google Search API](https://serpapi.com/search-api).
+
+## License
+
+Research Relay is released under the [MIT License](LICENSE).
