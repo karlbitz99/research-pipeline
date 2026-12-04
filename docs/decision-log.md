@@ -219,3 +219,54 @@ Scope, Discover, Read and Verify keep the set budget.
 
 The schema-6 runtime and contracts are bundled byte for byte as `legacy/v6`; new runs are
 schema 7. A schema-6 run sends one budget at every stage and refuses a ceiling on rerun.
+
+## A reviewer pick with no real content is caught at Read and Evidence, 4 December 2026
+
+In a live run the reviewer picked a CIA Reading Room result titled "Notes on 'Some causes of
+rising mortality in …'". Read saved 7,214 characters that never mention mortality: the site
+redirected the download from the document's address to the Reading Room's home page, which held
+no link to the report.
+Evidence had to quote every pick, so the model quoted the home page with the claim "No relevant
+information … found" and tagged it as answering both follow-up questions. The reviewer approved
+it. The Draft then had to cite that non-answer twice over and failed both attempts, the second
+by writing `[E8]` into its prose. Tokens were not the cause.
+
+- **Read checks that saved text bears on its own title and search preview.** A search result's
+  title and preview describe the page the search engine saw. Saved text that holds fewer than a
+  third of their distinctive words, with at least six to go on, is `quality: off_topic`: kept
+  for Evidence, not counted toward coverage, and named in the coverage issues and the Read
+  review. Every live page saved so far matched 70% or more of its words; the home page matched
+  4 of 19. It is a general check, not a rule for one site, and it also catches login walls and
+  pages that only link to the real file. Read does not follow such links: a link chosen from an
+  untrusted page would let that page steer downloads and spend the fetch budget, and this page
+  had no link to follow. The reviewer can add the real document to a guarded copy instead.
+- **An off-topic pick doesn't bind.** Evidence need not quote it and the Draft need not cite it,
+  because the coverage issues have already told the reviewer, and the limitation reaches the
+  report.
+- **Evidence can release a pick, with a reason, instead of quoting a non-answer.** The forced
+  quote was the root of the failure: the model had no honest way to say a pick held nothing. It
+  can now list a named pick in `unusable_picks` with the reason. Python records it in
+  `evidence.json` as a `released_picks` entry marked `by: model`; approving the review accepts
+  it, the Draft need not cite that pick, and Verify lists the reason with the report's
+  limitations. A reviewer can add or remove one in the Evidence form.
+- **A non-answer is never evidence.** A claim that the passage has nothing relevant is rejected
+  when the model selects it (it gets one retry, with the release as the way out) and when the
+  reviewer approves. Rejecting it outright, rather than only stripping its `answers`, also stops
+  it from standing in for a pick's quote, which would leave the Draft citing a non-answer. The
+  phrases are deliberately narrow (`NON_ANSWER` in `reporting.py`): they look for "no relevant
+  information" or "the passage does not address", so a finding that something is absent, such
+  as statistics that leave out early births, still passes.
+- **Approval requires each binding pick to be quoted or released.** Before, deleting a pick's
+  quote quietly dropped the Draft's duty to cite it. Now dropping a pick always leaves a reason
+  in the approved, hashed handoff.
+
+The release, not a flag on the item, is what keeps provenance strict: no requirement is waived
+without a recorded, human-approved reason, nothing weaker than a real quote is cited, and the
+exact-excerpt checks are unchanged. A flag alone would still have left the Draft citing a
+non-answer for the pick.
+
+A Draft retry now ends by restating that evidence IDs go only in `evidence_ids`, since fixing
+one rejection is when a reply most often breaks that rule.
+
+The schema-7 runtime and contracts are bundled byte for byte as `legacy/v7`; new runs are
+schema 8. The run that prompted this was made with the schema-6 runtime and keeps it.

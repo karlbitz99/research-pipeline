@@ -101,7 +101,12 @@ class Source(Record):
     text_sha256: str | None = None
     duplicate_of: str | None = None
     prose_chars: int = 0
-    quality: Literal["ok", "thin"] = "ok"
+    # "thin": too few full sentences. "off_topic": the saved text shares too few words with the
+    # source's own title and search preview, as when a site serves its home page instead.
+    quality: Literal["ok", "thin", "off_topic"] = "ok"
+    # Distinctive words in the title and search preview, and how many the saved text contains.
+    topic_words: int = 0
+    topic_words_found: int = 0
     pinned_segments: list[str] = Field(default_factory=list)
     # Set by the reviewer at Discover. Read tries it, Evidence quotes it, and the Draft cites it.
     reviewer_pick: bool = False
@@ -140,6 +145,7 @@ class CoverageAssessment(Record):
     fetch_request_limit: int
     candidate_count: int
     thin_sources: int = 0
+    off_topic_sources: int = 0
     sufficient: bool
     synthetic: bool = False
     issues: list[str]
@@ -175,10 +181,22 @@ class EvidenceItem(Record):
     answers: list[str] = Field(default_factory=list, max_length=MAX_FOLLOW_UPS)
 
 
+class ReleasedPick(Record):
+    """A reviewer pick the Draft need not cite, because nothing in its saved text is usable.
+
+    The model can propose one at Evidence; approving the Evidence review accepts it. A reviewer
+    adds one by hand with the default `by`.
+    """
+    source_id: str
+    reason: str = Field(min_length=1, max_length=1000)
+    by: Literal["model", "reviewer"] = "reviewer"
+
+
 class EvidenceSet(Record):
     items: list[EvidenceItem]
     gaps: list[str]
     followup_queries: list[str] = Field(default_factory=list, max_length=2)
+    released_picks: list[ReleasedPick] = Field(default_factory=list)
 
 
 class Draft(Record):
@@ -204,6 +222,7 @@ class PassageGroup(Record):
     title: str
     host: str
     reviewer_pick: bool = False
+    quality: Literal["ok", "thin", "off_topic"] = "ok"
     found_for: list[str] = Field(default_factory=list)
     passages: list[tuple[str, str]]
 
@@ -220,11 +239,19 @@ class EvidenceSelection(Record):
     answers: list[str] = Field(default_factory=list, max_length=MAX_FOLLOW_UPS)
 
 
+class UnusablePick(Record):
+    """A reviewer pick the task named, none of whose passages bears on the question."""
+    source_id: str
+    reason: str = Field(min_length=1, max_length=600)
+
+
 class EvidenceSelections(Record):
     # Six, plus one for each source the reviewer picked; Python checks the exact number.
     new_items: list[EvidenceSelection] = Field(max_length=MAX_SELECTIONS)
     gaps: list[str]
     followup_queries: list[str] = Field(max_length=2)
+    # Instead of quoting a pick that has nothing relevant. The reviewer sees and approves these.
+    unusable_picks: list[UnusablePick] = Field(default_factory=list, max_length=MAX_SELECTIONS)
 
 
 class CitedParagraph(Record):

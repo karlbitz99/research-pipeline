@@ -112,9 +112,12 @@ class RequestError(Exception):
 
 
 def rejection(detail: str) -> str:
-    """The reason saved with a rejected reply: a JSON string of checks, or schema errors."""
+    """The reason saved with a rejected reply: a JSON string of checks, or schema errors.
+
+    A retry message can restate a rule after the JSON, so only the leading value is read.
+    """
     try:
-        value = json.loads(detail)
+        value, _ = json.JSONDecoder().raw_decode(detail.strip())
     except json.JSONDecodeError:
         return detail.strip().strip('"')  # Saved errors are cut at 1,000 characters.
     return value if isinstance(value, str) else "The reply did not match the schema."
@@ -1231,9 +1234,14 @@ class Dashboard:
             # Demo fixtures are deliberately brief, so length says nothing about them.
             short = source["quality"] == "thin" if measured else (
                 bool(text) and not authored and len(text) < SHORT_SOURCE_CHARS)
+            # Schema 8: the saved text shares too few words with the source's title and preview.
+            off_topic = source.get("quality") == "off_topic"
             output[source["id"]] = {
-                "characters": len(text), "short": short, "opening": text[:240] if short else "",
-                "usable": bool(text) and not (measured and short),
+                "characters": len(text), "short": short, "off_topic": off_topic,
+                "topic_words": source.get("topic_words", 0),
+                "topic_words_found": source.get("topic_words_found", 0),
+                "opening": text[:240] if short or off_topic else "",
+                "usable": bool(text) and not (measured and (short or off_topic)),
                 "selected": [segment["id"] for segment in document["segments"]],
                 "pinned": source.get("pinned_segments", []),
             }
@@ -1323,6 +1331,7 @@ class Dashboard:
                   "unavailable": sum(s.get("status") in {"failed", "unavailable", "temporary_error", "unsupported"} for s in sources),
                   "access_denied": sum(s.get("http_status") == 403 or "HTTP 403" in s.get("note", "") for s in sources),
                   "readable": sum(bool(text["selected"]) for text in source_text.values()), "short": sum(text["short"] for text in source_text.values()),
+                  "off_topic": sum(text["off_topic"] for text in source_text.values()),
                   "reserves": len(catalog.get("candidates", []))}
         limits = manifest.settings.limits
         can_recover = (guarded and manifest.status == "awaiting_review" and manifest.pending_stage == "03_read"

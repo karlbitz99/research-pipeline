@@ -104,14 +104,22 @@ inaccessible, unsupported, or duplicate text until coverage is met, within the
 processed-source and download-attempt caps. Only sources with at least `min_source_prose`
 characters in full sentences (default 1,200) count toward coverage, which screens out cookie
 banners and catalogue pages. Thin text stays available to Evidence. Documents the user supplied
-and demo fixtures count at any length. This checks form, not relevance or truth. Normalized text hashes remove exact duplicates; distinct host/local
+and demo fixtures count at any length. This checks form, not relevance or truth. A web
+page whose saved text holds fewer than a third of the distinctive words in its own title and
+search preview is `off_topic` (schema 8): usually a site's home page or a page that links to the
+real document. It stays available to Evidence but does not count. Normalized text hashes remove exact duplicates; distinct host/local
 origins are a baseline for diversity, not proof of editorial independence. Partial context
 selection remains usable with segment counts and omissions recorded.
 
 A source the reviewer marks `reviewer_pick` at Discover must reach the report. Evidence's
 validator requires at least one passage from each pick that has usable text, and allows one
 passage more than the usual six for each. Draft's validator requires a citation from each pick
-with approved evidence. Python checks both and asks the model once more before the stage
+with approved evidence. A pick binds only while its saved text bears on its title: an
+`off_topic` pick need not be quoted, and the model may list a pick with nothing relevant in
+`unusable_picks` instead of quoting it. Python records that in `evidence.json` as a
+`released_picks` entry with its reason, which the reviewer accepts by approving; approval
+otherwise requires a quote from each binding pick, and rejects a claim that a passage has
+nothing relevant. Python checks both and asks the model once more before the stage
 fails. Verify lists any pick that an edited report no longer cites. A required passage is not
 proof of strong evidence; the reviewer still judges it at Evidence review.
 

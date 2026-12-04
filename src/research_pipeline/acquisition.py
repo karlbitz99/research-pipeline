@@ -158,6 +158,7 @@ def assess_coverage(inventory, documents: Documents, limits, target: int, fetch_
     readable = [document.source for document in documents.documents if document.segments]
     sources = [source for source in readable if source.quality == "ok"]
     thin = [source for source in readable if source.quality == "thin"]
+    unrelated = [source for source in readable if source.quality == "off_topic"]
     origins = {urlsplit(source.location).hostname if source.kind == "web" else source.location
                for source in sources}
     issues = []
@@ -168,6 +169,14 @@ def assess_coverage(inventory, documents: Documents, limits, target: int, fetch_
     for source in thin:
         issues.append(f"{source.title} ({source.id}) has only {source.prose_chars:,} characters of full "
                       "sentences, so it does not count. It may be a banner, login page, or catalogue entry.")
+    for source in unrelated:
+        label = "Reviewer pick " if source.reviewer_pick else ""
+        consequence = ("so it does not count and Evidence need not quote it" if source.reviewer_pick
+                       else "so it does not count")
+        issues.append(f"{label}{source.title} ({source.id}) has saved text that contains only "
+                      f"{source.topic_words_found} of {source.topic_words} words from its title and "
+                      f"search preview, {consequence}. It may be the site's home page or a page "
+                      "that links to the real document, such as a PDF.")
     used = {source.id for source in readable}
     for source in [*inventory.sources, *inventory.candidates]:
         if source.reviewer_pick and source.id not in used:
@@ -191,7 +200,7 @@ def assess_coverage(inventory, documents: Documents, limits, target: int, fetch_
         target_sources=target, usable_sources=len(sources), distinct_origins=len(origins),
         attempted_sources=len(inventory.sources), fetch_requests_used=fetch_used,
         fetch_request_limit=limits.fetch_requests, candidate_count=len(inventory.candidates),
-        thin_sources=len(thin),
+        thin_sources=len(thin), off_topic_sources=len(unrelated),
         sufficient=len(sources) >= target and (synthetic or len(origins) >= min(2, target)),
         synthetic=synthetic, issues=issues,
         assessment_signature=signature,

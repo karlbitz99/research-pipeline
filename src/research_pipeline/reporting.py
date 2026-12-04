@@ -18,6 +18,7 @@ from .models import (
     PassageGroup,
     PassageGroups,
     Passages,
+    ReleasedPick,
     ReportComposition,
     Segment,
     Source,
@@ -30,6 +31,16 @@ START = "<!-- report-provenance:start -->"
 # One shape per follow-up question, in order, so a printed report keeps them apart without color.
 FOLLOW_UP_MARKS = ("◆", "▲", "■", "●", "★", "⬢")
 END = "<!-- report-provenance:end -->"
+# A claim that the quoted passage has nothing relevant describes the passage, not the world. It
+# is a gap, not evidence: it answers no follow-up question and is no quote from a reviewer pick.
+# The phrasings are narrow on purpose, so a finding that something is absent still passes.
+NON_ANSWER = re.compile(
+    r"\bno\s+(?:directly\s+)?(?:relevant|pertinent)\s+(?:information|data|details?|content|"
+    r"evidence|material|mention|discussion)\b|\bnothing\s+(?:directly\s+)?(?:relevant|pertinent)\b"
+    r"|\b(?:passage|excerpt|source|page|website|site|snippet|quote)s?\s+(?:"
+    r"(?:is|are|was|were)(?:\s+not|n['’]t)\s+(?:directly\s+)?(?:relevant|pertinent)|"
+    r"(?:does|do|did)(?:\s+not|n['’]t)\s+(?:directly\s+)?(?:address|mention|discuss|contain|"
+    r"cover|concern|relate|pertain|bear|provide|offer|answer))", re.I)
 EMPTY_PARAGRAPHS = {
     "Main claim": "No supported answer could be established from the approved evidence set.",
     "Supporting analysis": "No evidence records were available for a cited supporting analysis.",
@@ -109,9 +120,21 @@ def group_passages(documents: Documents, passages: Passages,
             host = urlsplit(source.location).hostname if source.kind == "web" else None
             groups.append(PassageGroup(source_id=source.id, title=source.title,
                                        host=host or "local document",
-                                       reviewer_pick=source.reviewer_pick,
+                                       reviewer_pick=source.reviewer_pick, quality=source.quality,
                                        found_for=found_for(source, follow_ups), passages=items))
     return PassageGroups(sources=groups)
+
+
+def binding_picks(inventory: SourceInventory, evidence: EvidenceSet | None = None) -> list[Source]:
+    """Reviewer picks the Evidence must quote and the Draft must cite.
+
+    A pick binds once Read has saved text for it that bears on its own title and search preview,
+    unless an approved release in evidence.json says nothing in that text is usable.
+    """
+    released = {item.source_id for item in evidence.released_picks} if evidence else set()
+    return [source for source in inventory.sources if source.reviewer_pick
+            and source.status in {"read", "partial"} and source.quality != "off_topic"
+            and source.id not in released]
 
 
 def answer_issues(evidence: EvidenceSet, follow_ups: list[FollowUp]) -> list[str]:
@@ -119,6 +142,32 @@ def answer_issues(evidence: EvidenceSet, follow_ups: list[FollowUp]) -> list[str
     return [f"{item.id} answers unknown follow-up question {fid}. Use one of: "
             f"{', '.join(sorted(known)) or 'none (no follow-up search has run)'}."
             for item in evidence.items for fid in item.answers if fid not in known]
+
+
+def non_answer_issues(evidence: EvidenceSet) -> list[str]:
+    return [f"{item.id} says nothing relevant was found, so it is a gap, not evidence, and answers "
+            "no follow-up question. Remove it and record the gap; if it was a reviewer pick's only "
+            "quote, release the pick in released_picks with the reason."
+            for item in evidence.items if NON_ANSWER.search(item.claim)]
+
+
+def pick_issues(evidence: EvidenceSet, inventory: SourceInventory) -> list[str]:
+    """Each binding pick has a quote, and each release names a pick and says why."""
+    picks = {source.id for source in inventory.sources if source.reviewer_pick}
+    issues, seen = [], set()
+    for item in evidence.released_picks:
+        if item.source_id not in picks:
+            issues.append(f"released_picks names {item.source_id}, which is not a reviewer pick.")
+        elif item.source_id in seen:
+            issues.append(f"Release {item.source_id} only once.")
+        if not item.reason.strip():
+            issues.append(f"Give the reason {item.source_id} has nothing usable.")
+        seen.add(item.source_id)
+    quoted = {item.source_id for item in evidence.items}
+    issues += [f"Reviewer pick {source.title} ({source.id}) has no quote. Add one, or release it in "
+               "released_picks with the reason it has nothing usable."
+               for source in binding_picks(inventory, evidence) if source.id not in quoted]
+    return issues
 
 
 def prompt_chars(source_id: str, segment: Segment) -> int:
@@ -142,10 +191,27 @@ def selection_issues(result: EvidenceSelections, passages: Passages,
     if len(ids) > limit:
         issues.append(f"Select at most {limit} passages.")
     chosen = {by_id[pid].source_id for pid in ids if pid in by_id}
-    missing = [source for source in required if source not in chosen]
+    declared = [item.source_id for item in result.unusable_picks]
+    strays = [source for source in dict.fromkeys(declared) if source not in required]
+    if strays:
+        issues.append("List in unusable_picks only the reviewer picks the task names, not: "
+                      + ", ".join(strays))
+    both = [source for source in required if source in chosen and source in declared]
+    if both:
+        issues.append("Quote a reviewer pick or list it in unusable_picks, not both: "
+                      + ", ".join(both))
+    if any(not item.reason.strip() for item in result.unusable_picks):
+        issues.append("Give the reason for each source in unusable_picks.")
+    missing = [source for source in required if source not in chosen and source not in declared]
     if missing:
         issues.append("The reviewer picked these sources; select at least one passage from each: "
-                      + ", ".join(missing))
+                      + ", ".join(missing) + ". If none of a pick's passages bears on the question, "
+                      "list it in unusable_picks with the reason instead.")
+    for item in result.new_items:
+        if NON_ANSWER.search(item.claim):
+            issues.append(f"The claim for {item.passage_id} says the passage has nothing relevant. "
+                          "That is a gap, not evidence: select a passage that bears on the question, "
+                          "or list a reviewer pick that has none in unusable_picks with the reason.")
     return issues
 
 
@@ -163,8 +229,11 @@ def resolve_selections(result: EvidenceSelections, passages: Passages,
             answers=list(dict.fromkeys(selected.answers)),
         ))
         next_id += 1
+    released = [*previous.released_picks, *(
+        ReleasedPick(source_id=pick.source_id, reason=pick.reason.strip(), by="model")
+        for pick in result.unusable_picks)]
     return EvidenceSet(items=items, gaps=list(dict.fromkeys([*previous.gaps, *result.gaps])),
-                       followup_queries=result.followup_queries)
+                       followup_queries=result.followup_queries, released_picks=released)
 
 
 def composition_issues(result: ReportComposition, evidence: EvidenceSet,

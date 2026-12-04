@@ -15,6 +15,7 @@ branch and pauses at the separate review node. Neither framework guarantees sour
 | --- | --- | --- |
 | Usable source target | 3 | Documents with enough full-sentence text, excluding exact duplicate normalized text |
 | Minimum full-sentence text | 1,200 characters | Below this a web page is "thin": kept for Evidence, not counted. CLI `--min-source-prose`; 0 turns it off |
+| Match with title and preview | A third of 6+ words | Saved text holding fewer of the title's and search preview's distinctive words is "off topic": kept for Evidence, not counted |
 | Candidate pool cap | 10 | Selected and reserve candidates retained after URL deduplication |
 | Distinct processed source cap | 8 | Different sources attempted; failed sources still count |
 | Download attempt cap | 8 | Actual fetch requests, including retries; cache hits cost no new request |
@@ -46,13 +47,27 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
    source** adds a reserve to the selected list as a reviewer pick (`reviewer_pick`), and
    **Move to reserves** takes one off. Evidence must quote each pick that has usable text, with
    one more passage allowed for each, and the Draft must cite it. A pick that can't be read is
-   named in the coverage issues instead of being replaced. Runs made before schema 5 stop once
+   named in the coverage issues instead of being replaced. So is a pick whose saved text is off
+   topic (step 4); Evidence need not quote that one. If Evidence finds nothing relevant in a
+   pick, the model lists it in `unusable_picks` with a reason instead of quoting a non-answer,
+   and Python records it in `evidence.json` as a `released_picks` entry. Approving the Evidence
+   review accepts the release, the Draft need not cite that pick, and the reason reaches the
+   report's limitations. A reviewer can release a pick the same way, and approval refuses a
+   pick with neither a quote nor a release, and any claim that a passage has nothing relevant. Runs made before schema 5 stop once
    coverage is met, so a selected source late in their list can stay unread. Read records
    failures and replacement history instead of dropping failed sources from the catalog.
 4. Read retains full normalized text with page/paragraph markers. BM25 word ranking chooses
    segments under one budget shared by all sources and records omissions. The dashboard marks
    each segment as sent or left out, and lets you add one at the Read gate. Exact normalized
-   text hashes prevent duplicate documents from inflating the usable count.
+   text hashes prevent duplicate documents from inflating the usable count. A search result's
+   title and preview describe the page the search engine saw, so Read checks that the saved text
+   contains at least a third of their distinctive words (four letters or more, common endings
+   folded, words of the host name left out). With six or more words to go on, text below that is
+   `off_topic`: usually the site's home page, a login wall, or a page that only links to the real
+   document. Local documents, fixtures, and scripts written without spaces are not judged. Read
+   does not follow links out of a saved page: a link chosen from an untrusted page would let that
+   page steer downloads and spend the fetch budget, and the page in the run that prompted this
+   check held no link to the document anyway. Supply the real document as a local input instead.
 5. `03_read/coverage.json` records counts, distinct origins, issues, and the current decision.
    Review recomputes its assessment and signature from actual source text; an old decision
    cannot silently approve edited content.
@@ -63,6 +78,7 @@ their 2,000-output-token default; the live CLI/dashboard select 4,000 explicitly
 | Downloaded | Readable normalized text exists |
 | Downloaded · N/M segments selected (`partial`) | Extraction succeeded; some text was omitted from bounded model context |
 | Very little text · not counted (`quality: thin`) | Too few full sentences to count; often a cookie banner, login page, or catalogue entry |
+| Doesn’t match its title · not counted (`quality: off_topic`) | The saved text shares too few words with the title and search preview; often the site's home page or a page linking to a PDF. Add the real document with **Add PDF or Markdown** |
 | Access denied (403) | The site refused automated access; try reserves or supply an accessible local document |
 | Temporarily unavailable | Retryable network/server error remained after the bounded policy |
 | Unsupported | No supported readable text, such as an empty/scanned PDF requiring OCR |
