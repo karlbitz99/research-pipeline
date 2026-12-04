@@ -52,14 +52,19 @@ class FixtureClient:
         self.fixture = read_json(path)
 
     def search(self, request: dict) -> dict:
+        # A reviewer's own follow-up search finds the fixture's follow-up source. The planned
+        # queries and the coverage searches (which start with the question) find the others.
+        query = request["parameters"]["q"]
+        follow_up = query not in self.fixture["queries"] and not query.startswith(self.fixture["question"])
+        sources = self.fixture.get("follow_up_sources", []) if follow_up else []
         return {"organic_results": [
             {"title": source["title"], "link": source["url"],
              "snippet": f"Synthetic discovery metadata for {source['title']}; not evidence."}
-            for source in self.fixture["sources"]
+            for source in sources or self.fixture["sources"]
         ]}
 
     def fetch(self, request: dict) -> dict:
-        for source in self.fixture["sources"]:
+        for source in [*self.fixture["sources"], *self.fixture.get("follow_up_sources", [])]:
             if source["url"] == request["url"]:
                 return {
                     "url": source["url"], "content_type": "text/markdown",
@@ -83,15 +88,20 @@ class FixtureClient:
         elif stage == "04_evidence":
             groups = artifacts["04_evidence/passages.json"]["sources"]
             items = []
-            for fact in self.fixture["facts"]:
-                source = self.fixture["sources"][fact["source"]]
+            facts = [(self.fixture["sources"], fact) for fact in self.fixture["facts"]] + [
+                (self.fixture.get("follow_up_sources", []), fact)
+                for fact in self.fixture.get("follow_up_facts", [])]
+            for sources, fact in facts:
+                source = sources[fact["source"]]
                 quote = source["paragraphs"][fact["paragraph"]]
-                passage = next((pid for group in groups if group["source_id"] == source_id(source["url"])
-                                for pid, text in group["passages"] if quote in text), None)
+                group = next((group for group in groups if group["source_id"] == source_id(source["url"])), None)
+                passage = next((pid for pid, text in (group or {}).get("passages", []) if quote in text), None)
                 if passage:
+                    # A quote from a source a follow-up search found answers that follow-up.
                     items.append({
                         "passage_id": passage, "claim": fact["claim"], "kind": fact["kind"],
                         "explanation": "Scripted teaching interpretation; requires human review.",
+                        "answers": group.get("found_for", []),
                     })
             # A source the reviewer picked contributes its first passage if no fact used it.
             owner = {pid: group["source_id"] for group in groups for pid, _ in group["passages"]}
@@ -103,6 +113,7 @@ class FixtureClient:
                         "passage_id": group["passages"][0][0], "kind": "supported",
                         "claim": "A source the reviewer picked adds this synthetic teaching passage.",
                         "explanation": "Scripted teaching interpretation; requires human review.",
+                        "answers": group.get("found_for", []),
                     })
             result = {"new_items": items, "gaps": self.fixture["gaps"], "followup_queries": []}
         elif stage == "05_draft":

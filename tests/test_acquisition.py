@@ -27,6 +27,8 @@ def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), bu
                        [f"Distinct research source {index}: inspectable context, routing, and evidence."]),
     } for index in range(count)]
     payload["facts"] = []
+    # These stand-in sources answer every search, follow-ups included.
+    payload.pop("follow_up_sources"), payload.pop("follow_up_facts")
     write_json(workspace / "fixtures/architecture.json", payload)
     fixture = FixtureClient(workspace / "fixtures/architecture.json")
     events = []

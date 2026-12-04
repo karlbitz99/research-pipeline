@@ -28,6 +28,8 @@ Do not claim to have performed mechanical validation that is outside the model's
 
 `06_verify/audit.json` is authoritative; its semantic commentary can be annotated.
 Mechanical checks are recomputed on approval and cannot be bypassed by editing audit flags.
+Python lists each follow-up question with no approved answer, or whose answers the report
+doesn't cite, among the limitations.
 Approval exports report.md, sources.md, the evidence view, and usage.json.
 
 ## Verify

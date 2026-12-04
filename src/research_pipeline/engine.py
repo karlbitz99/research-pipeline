@@ -38,6 +38,8 @@ from .models import (
     Documents,
     EvidenceSelections,
     EvidenceSet,
+    FollowUp,
+    FollowUps,
     ReportComposition,
     ResearchBrief,
     ResearchPlan,
@@ -50,9 +52,11 @@ from .models import (
     SourceInventory,
 )
 from .reporting import (
+    answer_issues,
     compose,
     composition_issues,
     empty_report,
+    follow_up_mark,
     group_passages,
     passages_for,
     prompt_chars,
@@ -91,6 +95,8 @@ class GraphState(TypedDict, total=False):
     acquisition_round: int
     desired_usable_sources: int
     reading_goal: int
+    # Why the relay returned to Discover: "follow_up" questions from Evidence, or "coverage".
+    query_purpose: str
 
 
 def stage_name(value: str) -> str:
@@ -149,7 +155,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=5, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=6, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -359,6 +365,13 @@ class Runtime:
             if source.id not in processed:
                 pool.setdefault(source.id, source)
         queries = state.get("followup_queries") if state.get("round", 0) else plan.queries
+        if state.get("round", 0) and state.get("query_purpose") == "follow_up":
+            asked = {item.question for item in inventory.follow_ups}
+            for query in dict.fromkeys(queries or []):
+                if query not in asked:
+                    inventory.follow_ups.append(FollowUp(
+                        id=f"F{len(inventory.follow_ups) + 1}", question=query,
+                        raised_in_round=state["round"] - 1))
         for query in queries or []:
             try:
                 response = self.recorder.search(query)
@@ -550,6 +563,9 @@ class Runtime:
         limits = self.manifest.settings.limits
         if len(inventory.sources) > limits.sources or len(inventory.sources) + len(inventory.candidates) > limits.candidate_pool:
             raise PipelineError("Source or candidate limit exceeded.")
+        numbers = [f"F{n + 1}" for n in range(len(inventory.follow_ups))]
+        if [item.id for item in inventory.follow_ups] != numbers:
+            raise PipelineError("The program numbers follow-up questions F1, F2…; keep their IDs.")
         all_sources = [*inventory.sources, *inventory.candidates]
         if len({source.id for source in all_sources}) != len(all_sources):
             raise PipelineError("Source IDs must be unique across selected and reserve candidates.")
@@ -609,6 +625,7 @@ class Runtime:
 
     def evidence(self, instructions: dict, state: GraphState) -> None:
         documents = read_record(self.path("03_read/documents.json"), Documents)
+        follow_ups = read_record(self.path("03_read/sources.json"), SourceInventory).follow_ups
         previous = self.previous_evidence()
         problems = evidence_issues(previous, documents)
         if problems:
@@ -618,8 +635,16 @@ class Runtime:
             item.source_id == p.source_id and item.segment_id == p.segment_id and
             item.excerpt in p.text for item in previous.items)]
         write_json(self.path("04_evidence/passage_index.json"), passages)
-        write_json(self.path("04_evidence/passages.json"), group_passages(documents, passages))
+        groups = group_passages(documents, passages, follow_ups)
+        write_json(self.path("04_evidence/passages.json"), groups)
         write_json(self.path("04_evidence/previous_evidence.json"), previous)
+        write_json(self.path("04_evidence/follow_ups.json"), FollowUps(follow_ups=follow_ups))
+        open_ids = [item.id for item in follow_ups]
+        answering = (f"follow_ups.json lists follow-up questions {', '.join(open_ids)} from an "
+                     "earlier Evidence review; found_for in passages.json marks the sources their searches "
+                     "found. Prefer passages that answer them. For each selection, list in answers "
+                     "the follow-up IDs the passage helps answer, or [] if it answers none. "
+                     ) if open_ids else "No follow-up question is open: leave answers empty. "
         # Each source the reviewer picked must be quoted at least once, in addition to the usual six.
         quoted = {item.source_id for item in previous.items}
         offered = {passage.source_id for passage in passages.passages}
@@ -632,11 +657,12 @@ class Runtime:
                  "question. ") if required else ""
         result = self.model("04_evidence", instructions,
                             f"Interpret up to {limit if required else 'six'} NEW passages by their "
-                            f"passage_id. {picks}Do not generate quotations, "
+                            f"passage_id. {picks}{answering}Do not generate quotations, "
                             "source IDs, segment IDs, or evidence IDs: Python supplies these. Prior approved "
                             "records are preserved unchanged. Identify gaps and at most two follow-up queries.",
                             EvidenceSelections,
-                            lambda value: selection_issues(value, passages, required, limit))
+                            lambda value: selection_issues(value, passages, required, limit,
+                                                           open_ids))
         evidence = resolve_selections(result, passages, previous)
         if self.manifest.semantic_round >= self.manifest.settings.limits.followup_rounds:
             evidence.gaps += [f"Unperformed follow-up suggestion: {q}" for q in evidence.followup_queries]
@@ -657,6 +683,14 @@ class Runtime:
         picks = (" The reviewer picked these sources; cite at least one evidence item from each: "
                  + "; ".join(f"{sid} ({', '.join(i.id for i in evidence.items if i.source_id == sid)})"
                              for sid in required) + ".") if required else ""
+        # A follow-up question the relay searched again for reaches the report if it was answered.
+        answered = {item.id: [e.id for e in evidence.items if item.id in e.answers]
+                    for item in inventory.follow_ups}
+        answered = {fid: ids for fid, ids in answered.items() if ids}
+        picks += (" Follow-up questions (follow_ups.json) have approved answers; cite at least one "
+                  "evidence item for each: " + "; ".join(f"{fid} ({', '.join(ids)})"
+                                                        for fid, ids in answered.items()) + "."
+                  ) if answered else ""
         result = self.model("05_draft", instructions,
                             "Compose a qualified main claim, focused supporting paragraphs, and a conclusion "
                             "using only approved evidence. Return plain prose in separate schema fields, with "
@@ -665,7 +699,8 @@ class Runtime:
                             "Use disagreements only for conflicting evidence; keep below roughly 800 words."
                             + picks,
                             ReportComposition,
-                            lambda value: composition_issues(value, evidence, required))
+                            lambda value: composition_issues(value, evidence, required,
+                                                             list(answered)))
         markdown, _ = provenance(compose(result, evidence), evidence, inventory, prefix="../")
         write_json(self.path("05_draft/composition.json"), result)
         write_text(self.path("05_draft/draft.md"), markdown)
@@ -690,6 +725,14 @@ class Runtime:
             ids = {item.id for item in evidence.items if item.source_id == source.id}
             if source.reviewer_pick and source.status in {"read", "partial"} and not ids & cited:
                 limitations.append(f"Reviewer pick {source.title} ({source.id}) is not cited in the report.")
+        for item in inventory.follow_ups:
+            ids = [record.id for record in evidence.items if item.id in record.answers]
+            if not ids:
+                limitations.append(f"Follow-up question {item.id} has no approved answer: "
+                                   f"{item.question}")
+            elif not set(ids) & cited:
+                limitations.append(f"Follow-up question {item.id} is answered by {', '.join(ids)}, "
+                                   "but the report cites none of them.")
         limitations.append("Source-count and origin checks are baselines; relevance and evidential support require review.")
         if not docs.documents:
             limitations.append("No usable source text was available; the research question remains unanswered.")
@@ -737,7 +780,8 @@ class Runtime:
         elif stage == "04_evidence":
             evidence = read_record(self.path("04_evidence/evidence.json"), EvidenceSet)
             docs = read_record(self.path("03_read/documents.json"), Documents)
-            problems = evidence_issues(evidence, docs)
+            follow_ups = read_record(self.path("03_read/sources.json"), SourceInventory).follow_ups
+            problems = evidence_issues(evidence, docs) + answer_issues(evidence, follow_ups)
             if problems:
                 raise PipelineError("; ".join(problems))
         elif stage == "05_draft":
@@ -816,6 +860,7 @@ class Runtime:
                     f"{plan.question} research institutional history",
                 ]
                 return {"next_stage": "02_discover", "round": round_ + 1,
+                        "query_purpose": "coverage",
                         "acquisition_round": self.manifest.acquisition_round + 1,
                         "desired_usable_sources": min(limits.sources, max(
                             limits.target_sources, coverage.usable_sources + 1)),
@@ -830,6 +875,7 @@ class Runtime:
             ):
                 usable = read_record(self.path("03_read/coverage.json"), CoverageAssessment).usable_sources
                 return {"next_stage": "02_discover", "round": round_ + 1,
+                        "query_purpose": "follow_up",
                         "semantic_round": self.manifest.semantic_round + 1,
                         "desired_usable_sources": min(limits.sources, usable + 1),
                         "reading_goal": min(limits.sources, usable + len(evidence.followup_queries)),
@@ -845,10 +891,18 @@ class Runtime:
                        "\n\n## Queries\n\n" + "\n".join(f"- {q}" for q in plan.queries) + "\n")
         elif stage == "04_evidence":
             evidence = read_record(self.path("04_evidence/evidence.json"), EvidenceSet)
+            follow_ups = read_record(self.path("03_read/sources.json"), SourceInventory).follow_ups
             lines = ["# Evidence table", "", "Edit evidence.json; this Markdown view is regenerated.", ""]
+            if follow_ups:
+                lines += ["Follow-up questions:", ""]
+                lines += [f"- {follow_up_mark(item.id)} **{item.id}**: {item.question}"
+                          for item in follow_ups] + [""]
             for item in evidence.items:
-                lines += [f"## {item.id}", "", f"**{item.kind}**: {item.claim}", "",
-                          f"> {item.excerpt}", "", f"Source: [{item.source_id}]"
+                lines += [f"## {item.id}", "", f"**{item.kind}**: {item.claim}", ""]
+                if item.answers:
+                    lines += ["Answers follow-up " + ", ".join(
+                        f"{follow_up_mark(fid)} {fid}" for fid in item.answers) + ".", ""]
+                lines += [f"> {item.excerpt}", "", f"Source: [{item.source_id}]"
                           f"(../03_read/texts/{item.source_id}.md), segment `{item.segment_id}`.",
                           "", item.explanation, ""]
             write_text(self.path("04_evidence/evidence.md"), "\n".join(lines))
@@ -1021,7 +1075,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=5, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=6, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

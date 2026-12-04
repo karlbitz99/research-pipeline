@@ -226,7 +226,7 @@ replay copies are frozen and cannot be used for either action.
 
 Two finished examples are included: [architecture](examples/architecture/report.md) and
 [urban trees](examples/urban-trees/report.md). Both use made-up sources and were prepared
-with assistant automation. They were refreshed on 2 December with the current schema-4
+with assistant automation. They were refreshed on 2 December with the schema-4
 runtime, structured reports, coverage records, and `traceability.json`. The architecture
 walkthrough includes Scope and Evidence review edits. See the [example notes](examples/README.md)
 for run IDs and provenance. These demonstrate the workflow, not real research findings.
@@ -242,11 +242,11 @@ They were recorded with Python 3.11.8. See the [example notes](examples/README.m
 
 ## Project status
 
-As of 2 December 2026:
+As of 4 December 2026:
 
-- **Tests:** 186 pytest checks and 25 Node dashboard progress checks passed. They run without
+- **Tests:** 193 pytest checks and 25 Node dashboard progress checks passed. They run without
   credentials or live API calls; pytest also runs the Node checks when Node is installed.
-- **Local live runs:** five have finished, two on the current version (schema 4). Their
+- **Local live runs:** five have finished, two on schema 4. Their
   private run directories are not included in the repository; see the [validation record](docs/validation.md).
 - **Quality:** not yet measured. In one schema 4 run, 8 of 9 approvals recorded handoff edits.
   In the other, all 9 were approved without edits; no independent report assessment is recorded.

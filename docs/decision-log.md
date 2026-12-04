@@ -168,3 +168,34 @@ follow-up remains as **Search again first**, because it is the pipeline's one mo
 action and can fill real gaps. The change is in the dashboard, not the graph, so existing runs
 keep the same implementation hash. The cost is that automatic and command-line runs behave
 differently and still follow up on their own.
+
+## Follow-up questions are traced to the report, 4 December 2026
+
+When Evidence raised new questions and the reviewer chose **Search again first**, the second
+round's sources and quotes joined the first round's with nothing to show which question they
+were for. A reader of the report couldn't tell whether a follow-up question had been answered.
+
+Schema 6 numbers each follow-up search F1, F2… and keeps the list with the source inventory.
+Python marks the sources each search found. The model says which follow-up questions each
+selected passage answers, and Python rejects an ID that doesn't exist. The Draft must cite at
+least one answer for each question that has one. The report gains a **Follow-up questions**
+section before the references: for each question, the sources found and read, the evidence
+that answers it, and the report sections that cite it, or a plain statement that it is still
+open. Verify lists open questions as limitations.
+
+- **The question is the search query.** Evidence proposes searches, not separate questions, so
+  the query text is what the reader sees. A reviewer who wants a clearer wording can edit it in
+  the Evidence form before choosing **Search again first**.
+- **Answers are the model's judgment, and the reviewer can correct them.** A source found for
+  F1 may answer F2, and an earlier source may answer F1, so "found for" is not "answers". The
+  Evidence editor has a checkbox for each question.
+- **Each question has a symbol as well as a color** (◆ ▲ ■ ● ★ ⬢) and always shows its F
+  number, so the trail survives colorblindness, dark mode, and black-and-white printing. A
+  round runs at most two searches and a run has one follow-up round by default, so six marks
+  leave room; the inventory refuses a seventh.
+- **The initial subquestions are not traced this way.** They already shape every stage; this is
+  for the questions a review raises partway through.
+
+The schema-5 runtime and contracts are bundled byte for byte as `legacy/v5`, so saved schema-5
+runs keep their behavior. The demo fixtures now include one source that only a follow-up
+search finds, so the offline demos can show the trail.

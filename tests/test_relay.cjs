@@ -140,3 +140,32 @@ test("runs on the original runtime use their single round counter", () => {
   assert.match(lapFor("02_discover", {round: 1}, {guardrails: false}), /^Follow-up lap/);
   assert.equal(lapFor("02_discover", {round: 0}, {guardrails: false}), "");
 });
+test("each leg has its own runner, and exactly one holds the baton", () => {
+  for (const data of [null, run(), run("04_evidence"), run("04_evidence", "running"), run("03_read", "failed"), run(null, "complete")]) {
+    const team = relay().team(relay().describe(data));
+    assert.equal(team.length, 6);
+    assert.equal(team.filter(member => member.baton).length, 1);
+  }
+});
+test("at review the runner reaches the exchange zone and the next one waits to receive", () => {
+  const team = relay().team(relay().describe(run("04_evidence")));
+  assert.deepEqual(team.map(member => member.pose), ["done", "done", "done", "handoff", "receive", "stand"]);
+  assert.equal(team[3].baton, true);
+  assert.equal(team[3].percent, team[4].percent);
+  assert.ok(team[3].order < team[4].order);
+});
+test("the runner with the baton runs its leg while the stage works", () => {
+  const team = relay().team(relay().describe(run("02_discover", "awaiting_review", {jobs: [{status: "running"}]})));
+  assert.equal(team[1].pose, "run");
+  assert.equal(team[1].spot, "middle");
+  assert.equal(relay().team(relay().describe(run("02_discover", "failed")))[1].pose, "hold");
+});
+test("a follow-up sends later runners back to the start of their legs", () => {
+  const team = relay().team(relay().describe(run("02_discover")));
+  assert.deepEqual(team.slice(2).map(member => member.spot), ["home", "home", "home", "home"]);
+});
+test("the whole team celebrates a finished relay", () => {
+  const team = relay().team(relay().describe(run(null, "complete")));
+  assert.ok(team.every(member => member.pose === "cheer"));
+  assert.equal(team[5].baton, true);
+});

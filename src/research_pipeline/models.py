@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 STAGES = ("01_scope", "02_discover", "03_read", "04_evidence", "05_draft", "06_verify")
 SELECTIONS = 6
 MAX_SELECTIONS = 20
+# The report and dashboard draw a distinct mark for each of up to six follow-up questions.
+MAX_FOLLOW_UPS = 6
 
 
 class Record(BaseModel):
@@ -77,12 +79,28 @@ class Source(Record):
     reviewer_pick: bool = False
 
 
+class FollowUp(Record):
+    """A question an Evidence review raised and the relay searched again for.
+
+    Python numbers these when it returns to Discover. A source is "found for" a follow-up when
+    that question is among its discovery_queries.
+    """
+    id: str = Field(pattern=r"^F[1-9][0-9]*$")
+    question: str = Field(min_length=1)
+    raised_in_round: int = Field(ge=0)
+
+
 class SourceInventory(Record):
     sources: list[Source]
     queries: list[str]
     notes: list[str] = Field(default_factory=list)
     candidates: list[Source] = Field(default_factory=list)
     replacements: list[dict[str, str]] = Field(default_factory=list)
+    follow_ups: list[FollowUp] = Field(default_factory=list, max_length=MAX_FOLLOW_UPS)
+
+
+class FollowUps(Record):
+    follow_ups: list[FollowUp]
 
 
 class CoverageAssessment(Record):
@@ -125,6 +143,8 @@ class EvidenceItem(Record):
     excerpt: str = Field(min_length=1, max_length=600)
     kind: Literal["supported", "inference", "conflict"] = "supported"
     explanation: str = ""
+    # Follow-up question IDs (F1, F2…) this quote helps answer. Python checks they exist.
+    answers: list[str] = Field(default_factory=list, max_length=MAX_FOLLOW_UPS)
 
 
 class EvidenceSet(Record):
@@ -156,6 +176,7 @@ class PassageGroup(Record):
     title: str
     host: str
     reviewer_pick: bool = False
+    found_for: list[str] = Field(default_factory=list)
     passages: list[tuple[str, str]]
 
 
@@ -168,6 +189,7 @@ class EvidenceSelection(Record):
     claim: str = Field(min_length=1, max_length=1200)
     kind: Literal["supported", "inference", "conflict"]
     explanation: str = Field(max_length=1600)
+    answers: list[str] = Field(default_factory=list, max_length=MAX_FOLLOW_UPS)
 
 
 class EvidenceSelections(Record):

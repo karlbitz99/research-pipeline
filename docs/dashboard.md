@@ -7,15 +7,18 @@ runtime and run directories. It does not introduce a second research implementat
 ## Follow the baton
 
 The straight relay track shows six research legs: Scope, Discover, Read, Evidence,
-Draft, and Verify. The gold baton stays with the actual pending stage, even when you
-select another stage to inspect its work. It travels forward when you approve, and returns
-to an earlier leg only for a rerun or when you choose to look for more sources. During review it waits
-in the exchange zone; **Approve & pass baton** validates the handoff and continues.
-Approval brings the track into view so you can watch the baton pass, then takes you to the
+Draft, and Verify. Each leg has its own runner, and the one holding the gold baton is the
+actual pending stage, even when you select another stage to inspect its work. The runner
+waits at the start of its leg, runs while its stage works, and reaches the next exchange zone
+when the work is ready for review. There the next runner reaches back for the baton;
+**Approve & pass baton** validates the handoff, and the next runner takes off. Runners who
+have finished raise a fist at the zone where they handed over. When a rerun or a search for
+more sources returns to an earlier leg, the later runners turn round and jog back to their
+starts. Approval brings the track into view so you can watch the pass, then takes you to the
 next stage's content, or to the error if the stage failed. Scrolling, clicking, or typing
 first keeps you where you are. The finish stays on the track, with the report just below.
-Failed work holds the baton at that leg until you resolve the issue. Only a completed
-run crosses the finish line.
+Failed work leaves the runner standing with the baton until you resolve the issue. Only a
+completed run crosses the finish line, where the whole team celebrates.
 
 The counter shows approved stages, not elapsed time or a research-quality score. A
 follow-up reopens Discover, Read, and Evidence, and source recovery reopens Discover and
@@ -23,8 +26,9 @@ Read, so the counter drops back. The track says when this happens; earlier appro
 saved in the run's `reviews/` folder.
 The six legs under the track are also the stage buttons. Select one to inspect its work;
 this never moves the baton. All six fit on a phone without sideways scrolling. Your system's
-reduced-motion setting disables baton travel and pulsing while retaining the current position
-and written status. No sounds, external fonts, images, or animation libraries are loaded.
+reduced-motion setting stops the runners moving and pulsing: each one simply appears in its
+current place and pose, with the written status unchanged. The runners are inline SVG drawn
+by `app.js`. No sounds, external fonts, images, or animation libraries are loaded.
 
 ## Find your way around
 
@@ -246,6 +250,33 @@ evidence cards.
 This choice is part of the dashboard's approval. An automatic run, and
 `research review RUN_ID --approve` on the command line, still run the suggested searches once.
 To prevent that, clear **Follow-up searches** in the Evidence form before approving.
+
+## Trace follow-up questions
+
+Each search that **Search again first** runs becomes a follow-up question, numbered F1, F2…
+in the order it ran. Each has its own color and symbol: ◆ F1, ▲ F2, ■ F3, ● F4, ★ F5, ⬢ F6.
+The F number is always shown next to the mark, so color is never the only cue. The suggested
+searches above the evidence cards show the number each would get.
+
+From Discover onward, a **Follow-up questions** panel lists each question with its trail: how
+many sources its search found and read, which evidence answers it, and where the draft cites
+that evidence. Select a question to follow it. Source cards found for it, evidence that
+answers it, and report paragraphs that cite that evidence are highlighted, and a notice says
+how many match. **Show everything** clears the selection.
+
+- **Discover and Read:** source cards say **Found for F1** when that search found them.
+- **Evidence:** cards say **Answers F1**, and which question their source was found for. The
+  model proposes the answers; correct them with the checkboxes under **Answers these follow-up
+  questions** in the evidence editor. An unknown ID blocks approval.
+- **Draft, report, and PDF:** paragraphs and list items that cite an answer start with its
+  mark. The report's **Follow-up questions** section, before the references, lists each
+  question with its sources, its answers, and the sections that cite them, or says it is still
+  open. References and the citation inspector carry the same marks, and **Save as PDF** keeps
+  their colors.
+- **Verify** lists a question with no approved answer, or whose answers the report no longer
+  cites, as a limitation.
+
+Runs made before schema 6 have no follow-up questions, so the panel doesn't appear.
 
 ## Read rendered Markdown
 

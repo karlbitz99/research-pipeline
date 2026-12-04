@@ -47,6 +47,31 @@ const ResearchRelay = (() => {
     const pass = handoff(previous, next);
     return {pass, animate: Boolean(pass) && !reducedMotion};
   }
-  return {describe, handoff, presentation};
+  // Runner i runs leg i. It waits at the start of its leg, runs while its stage works, and reaches
+  // the next exchange zone when the work is ready for review. Approval hands the baton on.
+  // Positions are a share of the track plus a few pixels, so runners meet inside each zone.
+  const LEG = 100 / 6;
+  function spot(kind, i) {
+    if (kind === "home") return {spot: kind, percent: i * LEG, offset: i ? 16 : 24};
+    if (kind === "middle") return {spot: kind, percent: (i + .5) * LEG, offset: 0};
+    return {spot: kind, percent: (i + 1) * LEG, offset: i === 5 ? -40 : -16};
+  }
+  function team({leg, phase}) {
+    return names.map((name, i) => {
+      let pose, place;
+      if (phase === "preview") [pose, place] = [i ? "stand" : "set", "home"];
+      else if (phase === "complete") [pose, place] = ["cheer", "out"];
+      else if (i < leg) [pose, place] = ["done", "out"];
+      else if (i > leg) [pose, place] = [phase === "review" && i === leg + 1 ? "receive" : "stand", "home"];
+      else {
+        pose = {review: "handoff", running: "run", queued: "run", failed: "hold", interrupted: "hold"}[phase] || "set";
+        place = {handoff: "out", set: "home"}[pose] || "middle";
+      }
+      const at = spot(place, i);
+      return {name, pose, ...at, order: at.percent + at.offset / 100,
+        baton: phase === "complete" ? i === 5 : phase === "preview" ? i === 0 : i === leg};
+    });
+  }
+  return {describe, handoff, presentation, team};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = ResearchRelay;

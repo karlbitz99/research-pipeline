@@ -94,6 +94,10 @@ A follow-up round ranks differently, because the original question is already co
 new find is scored against the query that found it, and the queries take turns. Old reserves
 follow in the order the reviewer left them. Sites that already refused access go last. Read
 then aims for one more usable source per follow-up query (at most two), within the same caps.
+Discover also registers each follow-up query as a follow-up question, F1, F2…, in
+`sources.json`. The list carries forward unchanged, and a source is "found for" a question
+when that query is in its discovery queries. Evidence receives the list as
+`follow_ups.json`, and each passage group says which questions found its source.
 
 Read tries every selected source before any reserve, and uses reserves only to replace
 inaccessible, unsupported, or duplicate text until coverage is met, within the
@@ -189,14 +193,18 @@ while Python copies exact, contiguous source text and assigns evidence IDs. Pass
 bounded to 600 characters. The model sees them grouped by source, with the title and host, as
 ID and text only; `passage_index.json` keeps the offsets into each segment. A follow-up
 loads the integrity-checked prior approval, revalidates it against current text, preserves
-its records and IDs, and appends additional interpretations. Explicit reruns create a new
-generation and may regenerate Evidence.
+its records and IDs, and appends additional interpretations. Each new selection lists in
+`answers` the follow-up questions it helps answer; Python rejects unknown IDs, and the
+reviewer can correct them. Explicit reruns create a new generation and may regenerate Evidence.
 
 Draft inference returns `ReportComposition`, with separate main-claim, supporting-paragraph,
 conclusion, disagreement, and limitation fields. Every factual paragraph field names approved
 evidence IDs. Python owns Markdown layout, references, exact quotation trails, original URLs,
 retrieval times, and PDF-page/normalized-segment labels. Unknown passage/evidence IDs receive
 one feedback retry within the existing request budget. There are no extra normal model calls.
+The Draft must cite at least one approved answer for each follow-up question that has one, and
+Python's provenance region adds a **Follow-up questions** section tracing each question to the
+report sections that cite its answers. Verify lists unanswered or uncited questions.
 
 The authoritative narrative remains editable Markdown. Approval checks required section
 order and paragraph citations, then rebuilds the bounded generated provenance region. Verify

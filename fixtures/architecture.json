@@ -33,5 +33,7 @@
     {"source": 1, "paragraph": 3, "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.", "kind": "inference"}
   ],
   "gaps": ["This fixture does not measure model quality, live API compatibility, or comparative workflow performance."],
+  "follow_up_sources": [{"title": "Authored teaching note: review gates (follow-up only)", "url": "https://example.org/fixtures/review-gates-teaching-note", "paragraphs": ["SYNTHETIC TEACHING SOURCE. A follow-up search finds this authored note; it is not retrieved documentation.", "A review gate saves each stage's handoff before a person approves it, so an edit is checked and recorded before the next stage reads it.", "Returning to an earlier stage for a follow-up keeps the approved records unchanged and adds new ones, so the history of each answer stays visible."]}],
+  "follow_up_facts": [{"source": 0, "paragraph": 1, "claim": "Review gates record a person's approval and edits before the next stage reads a handoff.", "kind": "supported"}, {"source": 0, "paragraph": 2, "claim": "A follow-up round adds records without rewriting approved ones, which keeps each answer's history visible.", "kind": "supported"}],
   "references": ["https://arxiv.org/abs/2603.16021v2", "https://docs.langchain.com/oss/python/langgraph/overview", "https://docs.langchain.com/oss/python/langgraph/interrupts"]
 }

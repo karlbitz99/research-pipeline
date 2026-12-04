@@ -589,7 +589,8 @@ class Dashboard:
             documents = read_record(self.artifact_path(run, "03_read/documents.json"), Documents)
             catalog = read_record(self.artifact_path(run, "03_read/sources.json"), SourceInventory)
         except (PipelineError, RequestError, ValidationError) as exc:
-            return {"structure": structure, "items": [], "sources": [], "issues": [safe_error(exc)]}
+            return {"structure": structure, "items": [], "sources": [], "follow_ups": [],
+                    "issues": [safe_error(exc)]}
         problems = citation_issues(content, evidence, documents)
         by_id = {item.id: item for item in evidence.items}
         manifest = read_record(run / "manifest.json", RunManifest)
@@ -631,7 +632,9 @@ class Dashboard:
             if source:
                 used.setdefault(source.id, source.model_dump() | {"evidence_ids": []})["evidence_ids"].append(item.id)
         problems = list(dict.fromkeys([*problems, *(issue for item in items for issue in item["issues"])]))
-        return {"structure": structure, "items": items, "sources": list(used.values()), "issues": problems}
+        # Follow-up questions travel with the report, so each cited quote can show which it answers.
+        return {"structure": structure, "items": items, "sources": list(used.values()),
+                "follow_ups": [item.model_dump() for item in catalog.follow_ups], "issues": problems}
 
     def editable(self, run_id: str) -> set[str]:
         manifest = self.manifest(run_id)

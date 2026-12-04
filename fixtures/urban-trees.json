@@ -29,5 +29,7 @@
     {"source": 1, "paragraph": 2, "claim": "The apparent contrast requires attention to measurement type; these examples do not establish a general cooling estimate.", "kind": "conflict"}
   ],
   "gaps": ["Real studies, measurement methods, weather conditions, and quantitative effect estimates are needed before answering the scientific question."],
+  "follow_up_sources": [{"title": "Fictional teaching observation C — follow-up only", "url": "https://example.org/fixtures/fictional-street-observation-c", "paragraphs": ["SYNTHETIC TEACHING SOURCE. A follow-up search finds this invented observation; it is not a published study.", "In this third fictional example, the observers repeated their shaded and sunlit readings at the same hour on three calm, clear afternoons.", "The fictional repeat readings still came from a single street, so they show how timing and weather can be held steady rather than how large a real effect is."]}],
+  "follow_up_facts": [{"source": 0, "paragraph": 1, "claim": "The follow-up fictional observation holds the time of day and the weather steady across its readings.", "kind": "supported"}, {"source": 0, "paragraph": 2, "claim": "Even the repeated fictional readings cover only one street and cannot give a real effect size.", "kind": "supported"}],
   "references": []
 }

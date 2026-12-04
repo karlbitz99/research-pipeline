@@ -156,17 +156,32 @@ def test_one_followup_round_is_bounded_and_replay_matches(new_run, workspace):
     write_json(path, evidence)
     runtime.execute(resume=True)
     assert runtime.manifest.pending_stage == "02_discover"
-    runtime.execute(resume=True, auto_approve=True)
-    assert runtime.manifest.pending_stage == "03_read"
-    coverage_path = runtime.run / "03_read/coverage.json"
-    coverage = read_json(coverage_path)
-    coverage.update(decision="continue_limited", reason="The teaching fixture has no additional sources.")
-    write_json(coverage_path, coverage)
+    # The follow-up search is numbered F1, and the source it finds is traced to it.
+    follow_ups = read_json(runtime.run / "02_discover/sources.json")["follow_ups"]
+    assert follow_ups == [{"id": "F1", "question": "one targeted follow-up", "raised_in_round": 0}]
     runtime.execute(resume=True, auto_approve=True)
     assert runtime.manifest.status == "complete"
     assert runtime.manifest.round == 1
     assert runtime.manifest.usage.search_requests == 3
     assert len(runtime.manifest.reviews) == 9
+    groups = read_json(runtime.run / "04_evidence/passages.json")["sources"]
+    found = [group["source_id"] for group in groups if group["found_for"] == ["F1"]]
+    assert len(found) == 1
+    items = read_json(runtime.run / "04_evidence/evidence.json")["items"]
+    answers = [item["id"] for item in items if item["answers"] == ["F1"]]
+    assert answers and all(item["source_id"] in found for item in items if item["id"] in answers)
+    # The report says where F1 is answered, and nothing marks it as open.
+    report = (runtime.run / "report.md").read_text()
+    assert "## Follow-up questions" in report and "- ◆ **F1**: one targeted follow-up" in report
+    assert f"Answered by {', '.join(answers)} in Supporting analysis" in report
+    assert all(f"[{eid}]" in report for eid in answers)
+    assert "Found for follow-up ◆ F1" in report and "Answers follow-up ◆ F1." in report
+    trace = read_json(runtime.run / "traceability.json")
+    assert trace["follow_ups"][0]["cited_evidence_ids"] == answers
+    assert all(claim["follow_ups"] == ["F1"] for claim in trace["claims"]
+               if set(claim["evidence_ids"]) & set(answers))
+    limitations = read_json(runtime.run / "06_verify/audit.json")["limitations"]
+    assert not any(line.startswith("Follow-up question") for line in limitations)
     copied = replay(workspace, runtime.run)
     assert copied.manifest.round == 1
     assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()

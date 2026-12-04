@@ -33,7 +33,9 @@ Keep button names stable, because the guides use them: **Try demo**, **Approve &
 
 Raw colors are primitives such as `--clay-600`. Components use semantic tokens such as
 `--action`, and `light-dark()` gives each token its light and dark value. Brand artwork
-(the baton, track, and sidebar) may use fixed colors.
+(the runners, baton, track, and sidebar) may use fixed colors. The six runners share one team
+kit and differ by hair and skin tone; keep them clear of the follow-up colors `--f1`…`--f6`,
+which mean a question.
 
 | Token | Use |
 | --- | --- |
@@ -61,8 +63,11 @@ is 12px.
 
 ## Components
 
-- **Track:** position comes from `relay.js`, which reads saved state. Never move the baton to
-  suggest progress that has not been saved. Selecting a leg only changes what you are reading.
+- **Track:** `relay.js` reads saved state and decides where each runner stands, its pose, and
+  who holds the baton (`team()`); `styles.css` draws the poses. Never move a runner to suggest
+  progress that has not been saved. Selecting a leg only changes what you are reading. A runner
+  shows its running stride only while it is moving or its stage is working, and the start-page
+  runner stops after a few strides, so nothing loops in view for long.
 - **Action bar:** one filled button at most. Rerun is quiet and sits apart. While editing, the
   bar holds only the editing actions, so nothing can be approved by mistake.
 - **Forms:** visible labels, errors beside the save button, and typed text kept after an error.

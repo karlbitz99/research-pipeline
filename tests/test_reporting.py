@@ -8,6 +8,7 @@ from research_pipeline.compat import (
     V2_HASH,
     V3_HASH,
     V4_HASH,
+    V5_HASH,
     freeze_legacy_contracts,
     legacy_module,
 )
@@ -18,13 +19,18 @@ from research_pipeline.models import (
     EvidenceSelection,
     EvidenceSelections,
     EvidenceSet,
+    FollowUp,
     Passage,
     Passages,
     ReportComposition,
+    Source,
+    SourceInventory,
 )
 from research_pipeline.reporting import (
+    answer_issues,
     composition_issues,
     passages_for,
+    provenance,
     report_issues,
     selection_issues,
 )
@@ -36,7 +42,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 5 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 6 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -183,7 +189,9 @@ def test_followup_retains_approved_records_and_identifiers_automatically(new_run
     runtime = Runtime(workspace, runtime.run)
     runtime.execute(resume=True)
     current = read_json(path)
-    assert current["items"] == prior["items"]
+    # Approved records stay as they were; the follow-up source adds records that answer F1.
+    assert current["items"][:len(prior["items"])] == prior["items"]
+    assert [item["answers"] for item in current["items"][len(prior["items"]):]] == [["F1"], ["F1"]]
     assert current["followup_queries"] == []
     assert read_json(runtime.run / "04_evidence/previous_evidence.json")["items"] == prior["items"]
     runtime.execute(resume=True, auto_approve=True)
@@ -216,7 +224,8 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
     assert old.implementation_hash() == V2_HASH
 
 
-@pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH)])
+@pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH),
+                                                       ("v5", 5, V5_HASH)])
 def test_saved_runtime_is_pinned_across_resume_rerun_and_replay(workspace, version, schema, expected):
     import importlib
     old = legacy_module(version)
@@ -278,3 +287,96 @@ def test_evidence_and_draft_must_use_every_reviewer_pick():
     assert composition_issues(composition, evidence, ["Sa"]) == []
     assert composition_issues(composition, evidence, ["Sb"]) == [
         "The reviewer picked Sb; cite at least one of E2, E3."]
+
+
+def test_follow_up_answers_are_checked_and_the_draft_must_cite_them():
+    passages = Passages(passages=[
+        Passage(id="P1", source_id="Sa", segment_id="p1-b1", start=0, end=4, text="text")])
+    selection = EvidenceSelections(new_items=[EvidenceSelection(
+        passage_id="P1", claim="A claim.", kind="supported", explanation="", answers=["F2"])],
+        gaps=[], followup_queries=[])
+    assert selection_issues(selection, passages, follow_ups=["F1", "F2"]) == []
+    assert selection_issues(selection, passages, follow_ups=["F1"]) == [
+        "Unknown follow-up question in answers: F2. Use only F1, or []."]
+    assert selection_issues(selection, passages) == [
+        "Unknown follow-up question in answers: F2. No follow-up question is open: leave answers empty."]
+    evidence = EvidenceSet(gaps=[], items=[
+        EvidenceItem(id="E1", claim="A claim.", source_id="Sa", segment_id="p1-b1", excerpt="text"),
+        EvidenceItem(id="E2", claim="A claim.", source_id="Sa", segment_id="p1-b1", excerpt="text",
+                     answers=["F1"])])
+    asked = [FollowUp(id="F1", question="Why?", raised_in_round=0)]
+    assert answer_issues(evidence, asked) == []
+    assert answer_issues(evidence, []) == [
+        "E2 answers unknown follow-up question F1. Use one of: none (no follow-up search has run)."]
+    paragraph = {"text": "Plain prose.", "evidence_ids": ["E1"]}
+    composition = ReportComposition(
+        title="Title", main_claim=paragraph, conclusion=paragraph, disagreements=[],
+        supporting_paragraphs=[paragraph | {"heading": "Point"}], limitations=[])
+    assert composition_issues(composition, evidence, follow_ups=["F1"]) == [
+        "Follow-up question F1 has approved answers; cite at least one of E2."]
+    composition.conclusion.evidence_ids = ["E1", "E2"]
+    assert composition_issues(composition, evidence, follow_ups=["F1"]) == []
+
+
+def test_the_report_traces_each_follow_up_or_says_it_is_still_open():
+    found = Source(id="S" + "a" * 12, title="Found for F1", kind="web", location="https://a.org/x",
+                   status="read", discovery_queries=["first planned query", "Why did it change?"])
+    other = Source(id="S" + "b" * 12, title="Planned", kind="web", location="https://b.org/y",
+                   status="read", discovery_queries=["first planned query"])
+    inventory = SourceInventory(sources=[found, other], queries=[], follow_ups=[
+        FollowUp(id="F1", question="Why did it change?", raised_in_round=0),
+        FollowUp(id="F2", question="Who noticed?", raised_in_round=0)])
+    evidence = EvidenceSet(gaps=[], items=[
+        EvidenceItem(id="E1", claim="Planned claim.", source_id=other.id, segment_id="p1-b1",
+                     excerpt="text"),
+        EvidenceItem(id="E2", claim="It changed because of X.", source_id=found.id,
+                     segment_id="p1-b1", excerpt="text", answers=["F1"])])
+    body = ("# Title\n\n## Main claim\n\nA claim. [E1]\n\n## Supporting analysis\n\n### Why\n\n"
+            "It changed. [E2]\n\n## Disagreements\n\nNone. [E1]\n\n"
+            "## Limitations and open questions\n\n- Gap\n\n## Conclusion\n\nDone. [E1]\n")
+    markdown, data = provenance(body, evidence, inventory)
+    assert ("- ◆ **F1**: Why did it change? Sources found for it and read: Saaaaaaaaaaaa. "
+            "Answered by E2 in Supporting analysis › Why.") in markdown
+    assert ("- ▲ **F2**: Who noticed? No source found for it could be read. "
+            "No approved quote answers it, so it remains open.") in markdown
+    assert "Found for follow-up ◆ F1. Retrieved" in markdown
+    assert "Answers follow-up ◆ F1." in markdown
+    assert markdown.index("## Follow-up questions") < markdown.index("## References")
+    # Follow-up lines name evidence without brackets, so they don't count as citations.
+    assert data["citations"] == ["E1", "E2"]
+    assert [claim["follow_ups"] for claim in data["claims"]] == [[], ["F1"], [], []]
+    assert data["follow_ups"][0]["places"] == ["Supporting analysis › Why"]
+    assert data["follow_ups"][1]["evidence_ids"] == []
+    # An answer that the narrative stops citing is reported as such.
+    markdown, _ = provenance(body.replace("[E2]", "[E1]"), evidence, inventory)
+    assert "Its approved answers (E2) are not cited here." in markdown
+
+
+def test_unknown_follow_up_answers_block_evidence_approval(new_run):
+    runtime = new_run()
+    runtime.execute()
+    for _ in range(3):
+        runtime.execute(resume=True)
+    path = runtime.run / "04_evidence/evidence.json"
+    evidence = read_json(path)
+    evidence["items"][0]["answers"] = ["F1"]
+    write_json(path, evidence)
+    with pytest.raises(PipelineError, match="answers unknown follow-up question F1"):
+        runtime.validate("04_evidence")
+
+
+def test_a_follow_up_with_no_answer_is_listed_as_open(new_run):
+    runtime = new_run()
+    runtime.execute()
+    for _ in range(3):
+        runtime.execute(resume=True)
+    path = runtime.run / "04_evidence/evidence.json"
+    write_json(path, read_json(path) | {"followup_queries": ["A question no source answers"]})
+    runtime.recorder.client.fixture["follow_up_facts"] = []
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    limitations = read_json(runtime.run / "06_verify/audit.json")["limitations"]
+    assert "Follow-up question F1 has no approved answer: A question no source answers" in limitations
+    report = (runtime.run / "report.md").read_text()
+    assert "- ◆ **F1**: A question no source answers" in report
+    assert "No approved quote answers it, so it remains open." in report

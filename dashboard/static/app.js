@@ -15,6 +15,8 @@ let detailTicket = 0, artifactTicket = 0, activeJob = null, toastTimer = null;
 let lastRelay = null;
 let followHandoff = false;
 let runKind = null, formEditor = null;
+// The follow-up question whose trail the reviewer chose to follow, or null for everything.
+let threadFilter = null;
 const openDetails = new Set();
 const relayMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -45,6 +47,41 @@ function icon(name) {
   svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "icon"); svg.setAttribute("aria-hidden", "true");
   path.setAttribute("d", iconPaths[name]); svg.append(path); return svg;
 }
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  for (const child of children.flat(Infinity)) if (child) node.append(child);
+  return node;
+}
+// Six teammates in one kit, told apart by hair and skin tone (colors live in styles.css).
+// Joints: hip 19,33; knee 19,44.5; shoulder 21,18.5; elbow 21,26.5. CSS rotates each limb.
+const RUNNER_HAIR = ["crop", "long", "ponytail", "curls", "bun", "band"];
+const HAIR_CAP = "M17.6 12.8C16.4 7.4 19.6 4.3 23.4 4.6C26.2 4.8 28 6.6 28.2 8.6C25.8 7.4 23 7.8 21.4 9.2C20.4 10.2 19.8 11.6 19.8 13.2Z";
+const HAIR_EXTRA = {
+  long: "M17.4 10.4C16.2 13.6 16.6 18 18.6 20.8L20.6 19.8C19.4 17 19.4 14 20 11.8Z",
+  ponytail: "M18.2 7.6C14.6 6.8 12.4 9.4 12.2 13.8C13.4 11.6 15.4 10.6 18 10.6Z",
+};
+function runnerFigure(i) {
+  const style = RUNNER_HAIR[i];
+  const line = (cls, x1, y1, x2, y2) => svgEl("line", {class: cls, x1, y1, x2, y2});
+  const leg = side => svgEl("g", {class: `thigh ${side}`}, line("limb", 19, 33, 19, 44.5),
+    svgEl("g", {class: "shin"}, line("limb", 19, 44.5, 19, 56), line("shoe", 18.6, 56.8, 23.6, 56.8)));
+  const arm = (side, baton) => svgEl("g", {class: `arm ${side}`}, line("limb", 21, 18.5, 21, 26.5),
+    svgEl("g", {class: "fore"}, line("limb", 21, 26.5, 21, 34), svgEl("circle", {class: "hand", cx: 21, cy: 34.3, r: 1.9}),
+      baton && svgEl("rect", {class: "baton", x: 15.6, y: 32.8, width: 11, height: 3.2, rx: 1.6})));
+  return svgEl("svg", {class: `runner runner-${i}`, viewBox: "0 0 40 60", "aria-hidden": "true", focusable: "false"},
+    svgEl("g", {class: "upper"}, arm("far")), leg("far"), leg("near"), line("shorts", 19, 31.5, 19, 35.5),
+    svgEl("g", {class: "upper"},
+      style === "curls" && svgEl("circle", {class: "hair", cx: 21.6, cy: 9, r: 7}),
+      line("torso", 21.3, 17.6, 19.3, 31.4), line("kit-band", 20.7, 21.6, 20.3, 24.2),
+      svgEl("circle", {class: "head", cx: 22.6, cy: 10.2, r: 5.3}), svgEl("circle", {class: "eye", cx: 25.7, cy: 9.7, r: .65}),
+      style !== "curls" && svgEl("path", {class: "hair", d: HAIR_CAP}),
+      HAIR_EXTRA[style] && svgEl("path", {class: "hair", d: HAIR_EXTRA[style]}),
+      style === "bun" && svgEl("circle", {class: "hair", cx: 18.2, cy: 4.6, r: 2.6}),
+      style === "band" && line("headband", 17.4, 9.6, 27.9, 7.6),
+      arm("near", true)));
+}
 // Open sections stay open when polling redraws the page.
 function disclosure(key, summary, ...children) {
   return el("details", {open: openDetails.has(key), ontoggle: event => { openDetails[event.target.open ? "add" : "delete"](key); }},
@@ -65,6 +102,45 @@ const stageLabel = (id) => stageNames[Number(id?.slice(0, 2)) - 1] || "Research"
 const AUDIENCES = ["A curious reader", "A middle school student", "A high school student", "A college student",
   "A teacher planning a lesson", "A professional in the field", "A researcher or academic",
   "A policymaker or decision-maker", "A journalist or writer"];
+// Follow-up questions (F1, F2…) come from an Evidence review that sent the relay back to Discover.
+// Each keeps one color and shape, the same as the report's symbols, from its sources to the report.
+const MARKS = ["◆", "▲", "■", "●", "★", "⬢"];
+function followUps() {
+  const later = current?.summary?.inventory?.follow_ups || [], read = current?.summary?.sources?.follow_ups || [];
+  return later.length >= read.length ? later : read;
+}
+const markOf = id => (Number(id.slice(1)) - 1) % MARKS.length + 1;
+const mark = id => el("span", {class: `fmark fmark-${markOf(id)}`, "aria-hidden": "true"});
+function followTag(id, prefix = "") {
+  const item = followUps().find(follow => follow.id === id);
+  return el("span", {class: "thread", title: item ? `${id}: ${item.question}` : id}, mark(id), prefix + id);
+}
+const foundFor = source => followUps().filter(follow => source?.discovery_queries?.includes(follow.question)).map(follow => follow.id);
+function threadPanel() {
+  const items = followUps(); if (!items.length) return null;
+  const summary = current.summary, seen = new Map();
+  for (const source of [summary.inventory?.sources, summary.inventory?.candidates, summary.sources?.sources, summary.sources?.candidates].flat().filter(Boolean)) seen.set(source.id, source);
+  const readIds = new Set((summary.sources?.sources || []).filter(source => ["read", "partial"].includes(source.status)).map(source => source.id));
+  const cited = current.draft?.traceability?.items?.map(item => item.id) || [];
+  return el("section", {class: "thread-panel", "aria-labelledby": "thread-title"},
+    el("div", {class: "thread-head"}, el("h3", {id: "thread-title"}, "Follow-up questions"),
+      threadFilter && button("Show everything", () => { threadFilter = null; renderRun(); }, "button small")),
+    el("p", {class: "muted"}, "An Evidence review raised these, and the relay searched again. Each keeps its mark on the sources found for it, the quotes that answer it, and the report. Choose one to follow its trail."),
+    el("ul", {}, ...items.map(follow => {
+      const found = [...seen.values()].filter(source => source.discovery_queries?.includes(follow.question));
+      const quotes = (summary.evidence?.items || []).filter(item => item.answers?.includes(follow.id)).map(item => item.id);
+      const used = quotes.filter(eid => cited.includes(eid));
+      const trail = [plural(found.length, "source") + " found", `${found.filter(source => readIds.has(source.id)).length} read`,
+        quotes.length ? `answered by ${quotes.join(", ")}` : "no quote answers it yet",
+        current.draft && quotes.length && (used.length ? `cited in the draft (${used.join(", ")})` : "not cited in the draft")].filter(Boolean).join(" · ");
+      const row = button([mark(follow.id), el("strong", {}, follow.id), el("span", {}, follow.question), el("small", {}, trail)],
+        () => { threadFilter = threadFilter === follow.id ? null : follow.id; renderRun(); },
+        `thread-row${threadFilter === follow.id ? " active" : ""}`, false, `thread:${follow.id}`);
+      row.setAttribute("aria-pressed", String(threadFilter === follow.id));
+      return el("li", {}, row);
+    })));
+}
+const following = () => followUps().some(follow => follow.id === threadFilter) ? threadFilter : null;
 // The research engine writes its notes for the record. Say the same things in everyday words.
 const sourceTitle = id => sourceOf(id)?.title || "another source";
 const shares = n => `Shares ${n} word${n === "1" ? "" : "s"} with your question`;
@@ -104,6 +180,8 @@ const PLAIN = [
   [/^Limited source coverage explicitly accepted: (.*)$/s, (_, why) => `You went ahead with fewer sources than the goal: ${why}`],
   [/^Scripted offline fixture with synthetic teaching sources; no fresh research\.$/, () => "Demo with made-up teaching sources. No real research was done."],
   [/^Unperformed follow-up suggestion: (.*)$/s, (_, query) => `Suggested search that wasn’t run: ${query}`],
+  [/^Follow-up question (F\d+) has no approved answer: (.*)$/s, (_, id, question) => `${MARKS[markOf(id) - 1]} ${id} is still open: no approved quote answers “${question}”`],
+  [/^Follow-up question (F\d+) is answered by (.*), but the report cites none of them\.$/, (_, id, ids) => `${MARKS[markOf(id) - 1]} ${id} has answers (${ids}), but the report doesn’t cite them.`],
   [/^(S[0-9a-f]{12}): (.*)$/s, (_, id, note) => `${sourceTitle(id)}: ${plain(note)}`],
 ];
 // The sections the engine adds to every report, said for a general reader.
@@ -193,7 +271,7 @@ function showNew() {
 }
 async function chooseRun(id) {
   if (!navigateAway()) return;
-  selected = id; current = artifact = formEditor = null; editing = dirty = followHandoff = false;
+  selected = id; current = artifact = formEditor = threadFilter = null; editing = dirty = followHandoff = false;
   const listed = state?.runs.find(run => run.run_id === id);
   if (listed) runKind = kindOf(listed);
   artifactTicket++; const ticket = ++detailTicket;
@@ -318,11 +396,35 @@ function relayBoard(stages) {
       el("div", {class: "relay-progress", role: "progressbar", "aria-label": "Approved research legs", "aria-valuemin": "0", "aria-valuemax": "6"},
         el("strong", {id: "relay-approved"}, "0"), el("span", {}, "/ 6"), el("small", {}, "legs approved"))),
     el("div", {class: "relay-course", id: "relay-course", "data-leg": "0", "aria-hidden": "true"},
-      ...[1, 2, 3, 4, 5].map(() => el("span", {class: "relay-zone"})), el("b", {class: "relay-finish"}), el("div", {class: "relay-baton", id: "relay-baton"})),
+      ...[1, 2, 3, 4, 5].map(() => el("span", {class: "relay-zone"})), el("b", {class: "relay-finish"}), stageNames.map(relayRunner)),
     el("ol", {class: "relay-legs", "aria-label": "Research stages"}, ...stageNames.map((name, i) => el("li", {},
       el(stages ? "button" : "div", {class: "relay-leg", ...(stages ? {type: "button", "data-key": `leg:${i}`, onclick: () => selectStage(i)} : {})},
         el("span", {class: "leg-number", "aria-hidden": "true"}), el("span", {class: "leg-name"}, name), el("span", {class: "leg-status"}, captions[i]))))),
     el("p", {class: "relay-event", id: "relay-event"}));
+}
+// A runner shows its running stride only while it is actually moving along the track.
+function relayRunner(name, i) {
+  const node = el("div", {class: "relay-runner", "data-runner": String(i)}, runnerFigure(i));
+  const moving = on => event => { if (event.target === node && event.propertyName === "left") node.classList.toggle("moving", on); };
+  node.addEventListener("transitionrun", moving(true));
+  node.addEventListener("transitionend", moving(false));
+  node.addEventListener("transitioncancel", moving(false));
+  return node;
+}
+// Opening a page or switching runs places the team without a run across the track.
+function paintRunners(next, still) {
+  const course = $("#relay-course");
+  if (still) course.classList.add("still");
+  ResearchRelay.team(next).forEach((member, i) => {
+    const node = course.querySelector(`[data-runner="${i}"]`); if (!node) return;
+    const before = node.dataset.order === undefined ? member.order : Number(node.dataset.order);
+    if (member.order !== before) node.dataset.dir = member.order < before ? "back" : "fore";
+    node.dataset.order = String(member.order);
+    node.dataset.pose = member.pose;
+    node.toggleAttribute("data-baton", member.baton);
+    node.style.setProperty("--x", `calc(${member.percent.toFixed(3)}% + ${member.offset}px)`);
+  });
+  if (still) { void course.offsetWidth; course.classList.remove("still"); }
 }
 function selectStage(i) {
   if (!navigateAway()) return;
@@ -343,9 +445,9 @@ function paintLegs(data, progress) {
 }
 function paintRelay(data) {
   const next = ResearchRelay.describe(data), previous = lastRelay;
-  const board = $("#relay-board"), course = $("#relay-course"), baton = $("#relay-baton");
-  const motion = ResearchRelay.presentation(previous, next, relayMotion.matches), pass = motion.pass;
-  const changedRun = previous?.runId !== next.runId, from = baton.offsetLeft;
+  const board = $("#relay-board"), course = $("#relay-course");
+  const pass = ResearchRelay.presentation(previous, next, relayMotion.matches).pass;
+  const changedRun = previous?.runId !== next.runId;
   board.dataset.phase = next.phase;
   course.dataset.leg = String(next.leg);
   for (const [id, value] of [["relay-title", next.title], ["relay-detail", next.detail], ["relay-lap", next.lap || ""],
@@ -361,15 +463,7 @@ function paintRelay(data) {
   const event = $("#relay-event");
   if (pass) event.textContent = pass === "return" ? `Back to ${stageNames[next.leg]} for another look at the evidence.` : pass === "finish" ? "Final handoff approved. A question, carried all the way." : `${stageNames[previous.leg]} to ${stageNames[next.leg]}: baton passed.`;
   else if (changedRun || !previous) event.textContent = "";
-  if (changedRun || pass || relayMotion.matches) baton.getAnimations().forEach(animation => animation.cancel());
-  if (motion.animate && typeof baton.animate === "function") {
-    const delta = from - baton.offsetLeft;
-    baton.animate([
-      {transform: `translate(calc(-50% + ${delta}px), -50%) rotate(-22deg)`},
-      {transform: `translate(calc(-50% + ${delta * .52}px), calc(-50% - 17px)) rotate(${pass === "return" ? -48 : 8}deg)`, offset: .48},
-      {transform: "translate(-50%, -50%) rotate(-22deg)"},
-    ], {duration: 850 + Math.abs(next.leg - previous.leg) * 140, easing: "cubic-bezier(.35,0,.2,1)"});
-  }
+  paintRunners(next, changedRun || !previous);
   lastRelay = next;
 }
 // After an approval, show the pass, then bring the reader to what needs review next.
@@ -385,15 +479,13 @@ function followWork() {
     // The pressed button is gone, so the next Tab should start from the new work.
     if (document.activeElement === document.body) target?.focus({preventScroll: true});
   };
-  const moving = $("#relay-baton").getAnimations().find(animation => animation.playState === "running");
+  const moving = [...document.querySelectorAll(".relay-runner")].flatMap(node => node.getAnimations())
+    .find(animation => animation.transitionProperty === "left" && animation.playState === "running");
   if (moving) moving.finished.then(land, () => {}); else land();
 }
 // Readers who start moving on their own keep control of the page.
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
   window.addEventListener(type, () => { followHandoff = false; }, {passive: true});
-relayMotion.addEventListener("change", event => {
-  if (event.matches) $("#relay-baton")?.getAnimations().forEach(animation => animation.cancel());
-});
 function renderComposer() {
   if (selected) return;
   const keys = state?.credentials || {}, ready = keys.hugging_face && keys.serpapi;
@@ -428,7 +520,7 @@ function renderComposer() {
   for (const [i, node] of practice.querySelectorAll(".demo-card .button").entries()) node.setAttribute("aria-label", `Try demo: ${["LangGraph + ICM", "Urban trees & summer heat"][i]}`);
   $("#workspace").replaceChildren(el("div", {class: "start"},
     el("div", {class: "hero"}, el("span", {class: "eyebrow"}, "Curiosity has a running start"), el("h1", {}, "Big questions. ", el("em", {}, "Great handoffs.")),
-      el("p", {}, "Take a question to the finish line. Check the evidence at every exchange, and bring home a report you can trace."), el("div", {class: "relay-baton", "aria-hidden": "true"})),
+      el("p", {}, "Take a question to the finish line. Check the evidence at every exchange, and bring home a report you can trace."), el("div", {class: "hero-runner", "data-pose": "run", "data-baton": "", "aria-hidden": "true"}, runnerFigure(2))),
     el("div", {class: "start-grid"}, form, practice),
     el("div", {}, el("div", {class: "section-heading"}, el("h2", {}, "Meet your relay team"), button("How the relay works", openGuide, "button quiet small")), relayBoard())));
   paintRelay(null);
@@ -657,8 +749,10 @@ function rail(data) {
 function renderPanel() {
   const panel = $("#panel-body"); if (!panel || !current) return;
   if (tab === "artifacts" || tab === "report") return renderArtifact(panel);
-  const stage = current.stages[stageIndex], summary = current.summary;
+  const stage = current.stages[stageIndex], summary = current.summary, thread = following();
   const contents = [];
+  if (stageIndex > 0 && stage.status !== "queued") contents.push(threadPanel());
+  const opening = contents.filter(Boolean).length;
   if (stage.status === "failed") {
     contents.push(el("div", {class: "notice red"}, el("strong", {}, current.can_reopen_evidence ? "Evidence is saved; its review needs corrections." : "This stage stopped before completing its handoff."),
       el("p", {}, current.diagnostic?.message || current.manifest.error || "Inspect the saved attempt and retry when the cause is resolved.")));
@@ -708,8 +802,9 @@ function renderPanel() {
         : line.size < inventory.sources.length
           ? "Sources already read stay. Read then tries the new sources in this order, then the reserves, until the follow-up has enough. Use this source puts a reserve ahead of the other new sources; Move to reserves sends one to the back of the line."
           : `Read goes down this list, then the reserves, and stops once ${target} sources have usable text. Use this source puts a reserve at the top so it’s read first; Move to reserves sends one to the back of the line.`));
-      contents.push(...inventory.sources.map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
-        source.reviewer_pick && pill("Your pick", "blue"),
+      if (thread) contents.push(el("p", {class: "notice"}, followTag(thread), ` Showing the sources found for ${thread}. `, button("Show everything", () => { threadFilter = null; renderRun(); }, "button small")));
+      contents.push(...inventory.sources.filter(source => !thread || foundFor(source).includes(thread)).map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
+        source.reviewer_pick && pill("Your pick", "blue"), ...foundFor(source).map(id => followTag(id, "Found for ")),
         stageIndex === 1 && canSwap() && line.has(source.id) && pill(`Read order ${line.get(source.id)}`),
         stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
         el("h3", {}, source.title), externalLink(source.location, source.location),
@@ -728,7 +823,7 @@ function renderPanel() {
         contents.push(el("div", {class: "notice"}, "A search preview is the search engine’s short summary. It isn’t evidence: quotes come only from the full page, after Read downloads it."));
         const full = inventory.sources.length >= current.manifest.settings.limits.sources;
         if (inventory.candidates?.length) contents.push(el("h3", {}, plural(inventory.candidates.length, "reserve")), el("p", {class: "muted"}, `${usesPicks() ? "If a chosen source can’t be read, Read swaps in the next reserve," : "If too few chosen sources can be read, Read tries these next,"} as long as downloads remain. Reserves are ranked by how many words they share with your question, with a small boost for school and government sites. The ranking doesn’t judge quality.${canSwap() && full ? ` All ${inventory.sources.length} source slots are in use, so move a selected source to the reserves first.` : ""}`),
-          ...inventory.candidates.map((source, i) => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(`Reserve ${i + 1}`), el("span", {class: "muted mono"}, source.id)),
+          ...inventory.candidates.map((source, i) => [source, i]).filter(([source]) => !thread || foundFor(source).includes(thread)).map(([source, i]) => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(`Reserve ${i + 1}`), ...foundFor(source).map(id => followTag(id, "Found for ")), el("span", {class: "muted mono"}, source.id)),
             el("h3", {}, source.title), externalLink(source.location, source.location), snippet(source), el("p", {class: "muted"}, plain(source.rank_reason)),
             canSwap() && button("Use this source", () => moveSource(source.id, true), "button small", busy || dirty || full, `use:${source.id}`))));
       }
@@ -750,17 +845,20 @@ function renderPanel() {
       ...validation.issues.map(issue => el("p", {}, issue))));
     const suggested = summary.evidence.followup_queries;
     if (suggested.length) contents.push(el("div", {class: "notice amber"},
-      el("strong", {}, "Suggested follow-up searches"), el("ul", {}, suggested.map(query => el("li", {}, query))),
+      el("strong", {}, "Suggested follow-up searches"), el("ul", {class: "suggested"}, suggested.map((query, i) => el("li", {}, followTag(`F${followUps().length + i + 1}`), " ", query))),
+      current.manifest.schema_version >= 6 && el("p", {}, "If you search again, each becomes a follow-up question with the mark shown. The mark then follows it to the sources found for it, the quotes that answer it, and the report."),
       current.manifest.pending_stage === "04_evidence" && el("p", {}, current.can_follow_up ? "Approving goes on to Draft and lists these as open questions. Search again first saves this Evidence, then returns to Discover once to run them. That uses more requests."
         : "The follow-up round or a source or request limit is used up, so these can’t run. Approving goes on to Draft and lists them as open questions.")));
-    contents.push(...summary.evidence.items.map(item => {
+    if (thread) contents.push(el("p", {class: "notice"}, followTag(thread), ` Showing the quotes that answer ${thread}. `, button("Show everything", () => { threadFilter = null; renderRun(); }, "button small")));
+    contents.push(...summary.evidence.items.filter(item => !thread || item.answers?.includes(thread)).map(item => {
       const check = validation?.items.find(record => record.id === item.id);
       return el("article", {class: "evidence-card", id: item.id},
-        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), sourceOf(item.source_id)?.reviewer_pick && pill("Your pick", "blue"), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
+        el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), ...(item.answers || []).map(id => followTag(id, "Answers ")), sourceOf(item.source_id)?.reviewer_pick && pill("Your pick", "blue"), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
         el("div", {class: "claim-pair"},
           el("div", {}, el("span", {class: "part-label"}, "Claim"), el("h3", {}, item.claim), item.explanation && el("p", {}, item.explanation)),
           el("div", {}, el("span", {class: "part-label"}, "Quote from the source"), el("blockquote", {}, item.excerpt),
-            el("p", {}, `${sourceName(item.source_id)} `, el("span", {class: "mono"}, `(${item.segment_id})`)),
+            el("p", {}, `${sourceName(item.source_id)} `, el("span", {class: "mono"}, `(${item.segment_id})`),
+              ...foundFor(sourceOf(item.source_id)).map(id => [" ", followTag(id, "Source found for ")])),
             check?.segment_text && button("Inspect source text", () => loadArtifact(check.source_path), "button small", false, `inspect:${item.id}`))),
         check?.valid === false && el("div", {class: "notice amber"},
           el("strong", {}, "Compare with the cited passage"),
@@ -779,17 +877,17 @@ function renderPanel() {
       el("strong", {}, audit.mechanical_issues.length ? "Citation problems found" : "Citation checks passed"), el("p", {}, `${plural(audit.citation_count, "citation")} · ${plural(audit.evidence_count, "evidence record")}. This checks that each citation points to a saved quote, not that the quote proves the sentence.`)),
       ...audit.mechanical_issues.map(text => el("p", {}, text)), el("h3", {}, "The model’s review · advice only"), el("p", {}, audit.semantic_review.summary),
       ...audit.semantic_review.issues.map(issue => el("div", {class: `notice ${issue.severity === "error" ? "red" : "amber"}`}, issue.description)),
-      el("h3", {}, "Limits of this report"), el("ul", {}, audit.limitations.map(text => el("li", {}, plain(text)))));
+      el("h3", {}, "Limits of this report"), el("ul", {}, audit.limitations.map(text => el("li", {}, inline(plain(text), {path: ""})))));
   } else if (stageIndex === 4 && stage.files.some(file => file.path.endsWith("draft.md"))) {
     contents.push(el("div", {class: "notice"}, "Select a marker such as [E1] to compare that sentence with its evidence. Verify checks that every marker exists; judging whether the evidence supports the sentence is up to you."),
       current.draft ? markdown(current.draft.content, {path: "05_draft/draft.md", traceability: current.draft.traceability, everyday: true}) :
         button("Read the draft", () => loadArtifact("05_draft/draft.md"), "button"));
   }
-  if (!contents.length) contents.push(el("div", {class: "empty"}, el("span", {class: "status-spinner"}), el("p", {}, "This stage is preparing its handoff. Saved artifacts will appear as work finishes.")));
+  if (contents.filter(Boolean).length === opening) contents.push(el("div", {class: "empty"}, el("span", {class: "status-spinner"}), el("p", {}, "This stage is preparing its handoff. Saved artifacts will appear as work finishes.")));
   if (stage.handoffs.some(path => current.files.some(file => file.path === path))) contents.push(el("section", {class: "handoff"}, el("h3", {}, "Handoff files"), el("div", {class: "file-list"}, ...stage.handoffs.filter(path => current.files.some(file => file.path === path)).map(path =>
     button([icon(current.editable.includes(path) ? "pencil" : "file"), path.split("/").at(-1) + (current.editable.includes(path) ? " · editable" : "")], () => loadArtifact(path), "file-button", false, `file:${path}`))),
     el("p", {}, "The next stage reads these files. This stage’s rules (its ICM contract): ", el("code", {}, `stages/${stage.id}/CONTEXT.md`))));
-  panel.replaceChildren(...contents);
+  panel.replaceChildren(...contents.filter(Boolean));
 }
 function snippet(source) {
   return source.snippet && el("p", {}, el("span", {class: "muted"}, "Search preview: "), source.snippet);
@@ -895,7 +993,7 @@ async function saveReportPdf() {
       el("p", {class: "print-meta"}, ["Research Relay", data.manifest.mode === "live" ? "Live research" : "Scripted demo with made-up sources",
         verified && `Verified ${new Date(verified).toLocaleDateString([], {year: "numeric", month: "long", day: "numeric"})}`,
         `For ${data.brief.audience.replace(/^A /, "a ")}`].filter(Boolean).join(" · ")),
-      markdown(printable, {path: copy.path || "report.md", traceability: null, everyday: true}),
+      markdown(printable, {path: copy.path || "report.md", traceability: copy.traceability || file.traceability, everyday: true}),
       audit?.semantic_review && el("section", {class: "print-checks"}, el("h2", {}, "How this report was checked"),
         el("p", {}, audit.mechanical_issues.length ? `The citation check found ${plural(audit.mechanical_issues.length, "problem")}.`
           : `Each of the ${plural(audit.citation_count, "citation")} points to a saved quote from its source.`),
@@ -922,7 +1020,7 @@ function openCitation(id, traceability = readingView().traceability) {
     button("Close", () => dialog.close(), "button small")),
     el("h2", {id: "citation-title"}, `Evidence ${id}`),
     el("p", {}, item.claim || "Missing evidence record"),
-    el("div", {class: "pills"}, pill(item.kind || "unknown"), pill(item.valid ? "Quote found in source · claim not checked" : "Citation needs review", item.valid ? "" : "red")),
+    el("div", {class: "pills"}, pill(item.kind || "unknown"), ...(item.answers || []).map(fid => followTag(fid, "Answers ")), pill(item.valid ? "Quote found in source · claim not checked" : "Citation needs review", item.valid ? "" : "red")),
     el("h3", {}, "Supporting excerpt"), el("blockquote", {class: "citation-excerpt"}, item.excerpt || "No excerpt available."),
     el("h3", {}, "Source and location"), source ? el("div", {}, externalLink(source.title, source.location),
       el("p", {class: "mono"}, source.id), el("p", {}, item.location),
@@ -950,7 +1048,8 @@ function reportSources(trace) {
   return el("section", {class: "report-sources", "aria-label": "Report source traceability"},
     el("h2", {}, "Trace claims to sources"), el("p", {}, "Select an evidence identifier to see its exact excerpt, interpretation, source, and saved passage. Unread sources are excluded from this cited-source list."),
     ...trace.sources.map(source => el("article", {class: "source-card"}, el("h3", {}, externalLink(source.title, source.location)),
-      el("p", {class: "mono"}, source.id), el("p", {}, plain(source.note) || "Source text processed."),
+      el("p", {class: "mono"}, source.id), foundFor(source).length > 0 && el("div", {class: "pills"}, ...foundFor(source).map(id => followTag(id, "Found for "))),
+      el("p", {}, plain(source.note) || "Source text processed."),
       el("div", {class: "action-row"}, ...source.evidence_ids.map(id => button(id, () => openCitation(id), "button small"))))));
 }
 function renderArtifact(panel) {
@@ -989,12 +1088,13 @@ function renderArtifact(panel) {
     }
   } else if (artifact.path.endsWith(".md") && markdownView === "rendered") {
     if (view.note) nodes.push(el("p", {class: "notice"}, view.note));
+    if (isReport) nodes.push(threadPanel());
     if (isReport && view.traceability) nodes.push(reportGuide(view.traceability));
     nodes.push(markdown(view.content, {...view, everyday: isReport}));
     if (isReport && view.traceability) nodes.push(reportSources(view.traceability));
   }
   else nodes.push(el("pre", {class: "artifact-code"}, view.raw));
-  panel.replaceChildren(...nodes);
+  panel.replaceChildren(...nodes.filter(Boolean));
 }
 function markDirty() { dirty = true; }
 // The server reports schema problems as Python records. Show the field and the reason.
@@ -1081,8 +1181,18 @@ function evidenceRecord(item, passages, isNew) {
   }
   const picker = el("details", {open: isNew, ontoggle: () => { if (picker.open) showPassages(); }}, el("summary", {}, isNew ? "Choose a passage" : "Choose a different passage"),
     el("label", {class: "sr-only", for: `${id}-find`}, `Find a passage for ${item.id}`), find, choices);
+  // Which follow-up questions this quote answers. The report traces each one through these.
+  const asked = followUps();
+  const answering = asked.length > 0 && el("fieldset", {class: "answers-field"}, el("legend", {}, "Answers these follow-up questions"),
+    ...asked.map(follow => {
+      const box = el("input", {type: "checkbox", id: `${id}-answers-${follow.id}`, onchange: () => {
+        value.answers = asked.map(other => other.id).filter(fid => fid === follow.id ? box.checked : (value.answers || []).includes(fid)); markDirty();
+      }});
+      box.checked = (item.answers || []).includes(follow.id);
+      return el("label", {for: box.id}, box, mark(follow.id), el("strong", {}, follow.id), el("span", {}, follow.question));
+    }));
   const body = el("div", {class: "record-form"}, el("div", {class: "claim-pair"}, claim.node, el("div", {}, quote.node, origin)), passages.length > 0 && picker,
-    el("div", {class: "form-row"}, el("div", {}, el("label", {for: `${id}-kind`}, "How the claim relates"), kind), note.node));
+    el("div", {class: "form-row"}, el("div", {}, el("label", {for: `${id}-kind`}, "How the claim relates"), kind), note.node), answering);
   const toggle = button("Remove", () => {
     removed = !removed; body.hidden = removed; node.classList.toggle("removed", removed);
     toggle.textContent = removed ? "Put back" : "Remove"; toggle.setAttribute("aria-label", `${toggle.textContent} ${item.id}`);
@@ -1222,7 +1332,7 @@ async function runAction(action, stage, options = {}) {
 // Small, inert Markdown renderer. HTML is displayed as text; images are never fetched.
 function inline(text, view = readingView()) {
   const container = el("span"), words = value => document.createTextNode(value.replace(/\\([\\`*_{}[\]<>#!|])/g, "$1"));
-  const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\[(E[1-9]\d*)\]/g;
+  const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\[(E[1-9]\d*)\]|[◆▲■●★⬢] (?:\*\*)?(F[1-9]\d*)(?:\*\*)?/g;
   let previous = 0, match;
   while ((match = regex.exec(text))) {
     container.append(words(text.slice(previous, match.index)));
@@ -1251,7 +1361,8 @@ function inline(text, view = readingView()) {
     } else if (match[5]) { // Draft markers become links only in the exported report.
       const id = match[5], known = view.path === "05_draft/draft.md" && view.traceability?.items.some(item => item.id === id);
       container.append(known ? button(match[0], () => openCitation(id, view.traceability), "artifact-link") : document.createTextNode(match[0]));
-    } else container.append(el(match[3] ? "strong" : "code", {}, match[3] || match[4]));
+    } else if (match[6]) container.append(followTag(match[6]));
+    else container.append(el(match[3] ? "strong" : "code", {}, match[3] || match[4]));
     previous = regex.lastIndex;
   }
   container.append(words(text.slice(previous))); return container;
@@ -1260,6 +1371,15 @@ function markdown(text, view = readingView()) {
   const root = el("div", {class: "markdown"}), lines = text.split("\n"); let i = 0;
   // Reports list the engine's notes among their limitations; readers get everyday words.
   const say = view.everyday ? plain : item => item;
+  const answers = new Map((view.traceability?.items || []).map(item => [item.id, item.answers || []]));
+  const threads = (node, raw) => {
+    const ids = [...new Set([...raw.matchAll(/\[(E[1-9]\d*)\]/g)].flatMap(match => answers.get(match[1]) || []))];
+    if (!ids.length) return node;
+    node.prepend(el("span", {class: "thread-marks"}, ...ids.map(id => followTag(id))));
+    const thread = following();
+    if (thread && ids.includes(thread)) node.classList.add("thread-hit", `thread-${markOf(thread)}`);
+    return node;
+  };
   if (view.everyday) lines.forEach((line, n) => { lines[n] = READER.reduce((text, [pattern, words]) => text.replace(pattern, words), line); });
   while (i < lines.length) {
     const line = lines[i];
@@ -1275,11 +1395,11 @@ function markdown(text, view = readingView()) {
       table.append(el("thead", {}, el("tr", {}, cells(line).map(cell => el("th", {}, inline(cell.trim(), view)))))); i += 2;
       const body = el("tbody"); while (i < lines.length && /^\|/.test(lines[i])) body.append(el("tr", {}, cells(lines[i++]).map(cell => el("td", {}, inline(cell.trim(), view))))); table.append(body); root.append(table); continue;
     }
-    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) list.append(el("li", {}, inline(say(lines[i++].replace(/^[-*] |^\d+\. /, "")), view))); root.append(list); continue; }
+    if (/^[-*] |^\d+\. /.test(line)) { const list = el(/^\d/.test(line) ? "ol" : "ul"); while (i < lines.length && /^[-*] |^\d+\. /.test(lines[i])) { const item = lines[i++].replace(/^[-*] |^\d+\. /, ""); list.append(threads(el("li", {}, inline(say(item), view)), item)); } root.append(list); continue; }
     if (line.startsWith("> ")) { root.append(el("blockquote", {}, inline(line.slice(2), view))); i++; continue; }
     if (/^---+$/.test(line)) { root.append(el("hr")); i++; continue; }
     const paragraph = [line]; i++; while (i < lines.length && lines[i].trim() && !/^(#|```|\||> |[-*] |\d+\. )/.test(lines[i])) paragraph.push(lines[i++]);
-    root.append(el("p", {}, inline(paragraph.join(" "), view)));
+    root.append(threads(el("p", {}, inline(paragraph.join(" "), view)), paragraph.join(" ")));
   }
   return root;
 }

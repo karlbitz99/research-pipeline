@@ -281,7 +281,7 @@ def test_failed_evidence_review_reopens_without_generation_and_replays_edits(das
     assert dashboard.manifest(result["target_run_id"]).usage.external_requests == 0
 
 
-@pytest.mark.parametrize("version", ["v2", "v3", "v4"])
+@pytest.mark.parametrize("version", ["v2", "v3", "v4", "v5"])
 def test_reopening_evidence_keeps_an_older_run_loadable(dashboard, version):
     import importlib
 
@@ -1155,3 +1155,24 @@ def test_engine_notes_the_dashboard_rewrites_still_use_the_same_words():
     ]:
         assert phrase in engine, phrase
         assert pattern in app, pattern
+
+
+def test_a_follow_up_question_is_traced_from_its_sources_to_the_report(dashboard):
+    run_id, _ = followup_with_reviewed_evidence(dashboard)
+    data = dashboard.detail(run_id)
+    question = "one targeted fixture follow-up"
+    assert data["summary"]["sources"]["follow_ups"] == [
+        {"id": "F1", "question": question, "raised_in_round": 0}]
+    found = [source["id"] for source in data["summary"]["sources"]["sources"]
+             if question in source["discovery_queries"]]
+    assert len(found) == 1
+    items = data["summary"]["evidence"]["items"]
+    answers = [item["id"] for item in items if item["answers"] == ["F1"]]
+    assert answers and {item["source_id"] for item in items if item["id"] in answers} == set(found)
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    report = dashboard.artifact(run_id, "report.md")
+    assert [item["id"] for item in report["traceability"]["follow_ups"]] == ["F1"]
+    assert [item["id"] for item in report["traceability"]["items"] if item["answers"] == ["F1"]] == answers
+    assert "- ◆ **F1**: one targeted fixture follow-up" in report["content"]
+    assert dashboard.detail(run_id)["draft"]["traceability"]["follow_ups"][0]["question"] == question

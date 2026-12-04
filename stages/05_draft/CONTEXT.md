@@ -8,6 +8,7 @@
 | working | brief.json | Audience |
 | working | 01_scope/plan.json | Question and scope |
 | working | 04_evidence/evidence.json | Approved findings and gaps |
+| working | 04_evidence/follow_ups.json | Follow-up questions the relay searched again for |
 | mechanical | 03_read/sources.json | Python supplies bibliographic metadata |
 
 ## Process
@@ -26,12 +27,15 @@ invention priority. Missing independent confirmation is a limitation, not a disa
 The conclusion synthesizes the answer and its limits without introducing new facts.
 Use only approved evidence and expose remaining gaps; do not fill them with model memory.
 Cite at least one evidence item from each source the reviewer picked; the task names them.
+An evidence item's `answers` lists the follow-up questions (follow_ups.json) it answers. For
+each follow-up question with approved answers, cite at least one of them where the report
+addresses it; the task names them.
 
 ## Outputs
 
 `05_draft/draft.md` is the authoritative, editable prose handoff. Keep individual [E1]
-citation markers and the required section headings. Python regenerates the References
-and Evidence trail region beginning at `<!-- report-provenance:start -->` from approved
+citation markers and the required section headings. Python regenerates the Follow-up questions,
+References, and Evidence trail region beginning at `<!-- report-provenance:start -->` from approved
 records on approval and export; edit the narrative above it. `composition.json` records
 the original model response and is not authoritative after human edits.
 
@@ -39,6 +43,7 @@ the original model response and is not authoritative after human edits.
 
 Python requires Main claim, Supporting analysis, Disagreements, Limitations and open
 questions, and Conclusion, with citations on every claim/support/conclusion paragraph.
-Unknown IDs and mismatched excerpts block approval. Bibliography and source trail are
+Unknown IDs and mismatched excerpts block approval. The generated Follow-up questions section
+shows, for each follow-up, the sources found for it, its answers, and the sections citing them. Bibliography and source trail are
 assembled from saved metadata, with PDF pages or normalized segment labels. Human and
 model review still assess whether the evidence supports the actual wording.

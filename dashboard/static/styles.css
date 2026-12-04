@@ -213,9 +213,9 @@ summary::marker { color: var(--muted); }
 .hero h1 { font: italic 800 clamp(2.9rem, 5.6vw, 4.75rem)/.92 var(--font-display); letter-spacing: -.015em; margin: var(--space-3) 0 var(--space-4); }
 .hero h1 em { color: var(--baton); display: block; }
 .hero p { max-width: 46ch; font-size: var(--text-lg); line-height: 1.5; }
-.hero .relay-baton { left: auto; right: 13%; top: 42%; width: 190px; height: 27px; transform: rotate(-24deg); }
-.hero .relay-baton::before { top: -1px; left: -7px; width: 15px; height: 27px; border-width: 2.5px; }
-.hero .relay-baton::after { top: -1px; right: -5px; width: 11px; height: 27px; }
+/* The hero runner sprints a few strides (under five seconds), then holds its stride. */
+.hero-runner { position: absolute; right: 12%; top: 14%; height: 190px; aspect-ratio: 2 / 3; pointer-events: none; }
+.hero-runner .runner { animation-iteration-count: 6; filter: drop-shadow(0 0 1px #2a120bd9) drop-shadow(0 8px 5px #0000004d); }
 .start-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-5); align-items: start; }
 .composer { padding: var(--space-6) clamp(18px, 2.4vw, 32px); display: grid; gap: var(--space-5); box-shadow: var(--shadow), 0 18px 50px #16201b1f; }
 .composer .question-label { font-size: var(--text-xl); font-weight: 750; letter-spacing: -.01em; }
@@ -259,22 +259,76 @@ summary::marker { color: var(--muted); }
 .relay-zone:nth-of-type(3) { left: 50%; } .relay-zone:nth-of-type(4) { left: 66.6667%; }
 .relay-zone:nth-of-type(5) { left: 83.3333%; }
 .relay-finish { position: absolute; inset: 0 10px 0 auto; width: 12px; background: repeating-conic-gradient(#fff 0 25%, #28352c 0 50%) 0 0 / 12px 12px; }
-.relay-baton {
-  position: absolute; left: 8.3333%; top: 50%; z-index: 2; width: 76px; height: 11px; border-radius: 1px;
-  border-top: 1px solid #ffe49b; border-bottom: 1px solid #aa701d;
-  background: linear-gradient(180deg, #d69c32 0%, #ffe9a2 22%, #f9cf61 38%, #dca638 72%, #b97d23 100%);
-  box-shadow: 0 5px 5px #53231440; transform: translate(-50%, -50%) rotate(-22deg);
+/* Six runners, one per leg. relay.js decides where each stands and what it is doing; CSS draws
+   the pose. Angles: a positive angle swings a limb back, and --lean tips the body forward. */
+@property --lean { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --fa { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --ff { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --ba { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --bf { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --ft { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --fs { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --bt { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --bs { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --bob { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.relay-runner { position: absolute; bottom: 2px; left: var(--x, 0); z-index: 2; height: 58px; aspect-ratio: 2 / 3; translate: -50% 0; transition: left 1.15s cubic-bezier(.4, 0, .25, 1); }
+.preview .relay-runner { height: 86px; bottom: 6px; }
+.relay-course.still .relay-runner, .relay-course.still .runner { transition: none; }
+.runner {
+  display: block; width: 100%; height: 100%; overflow: visible; translate: 0 var(--bob);
+  filter: drop-shadow(0 0 .6px #2a120bd9) drop-shadow(0 2px 1.5px #0000004d);
+  --lean: 3deg; --fa: 8deg; --ff: -14deg; --ba: -8deg; --bf: -14deg; --ft: -3deg; --fs: 2deg; --bt: 4deg; --bs: 3deg; --bob: 0px;
+  transition: --lean .35s, --fa .35s, --ff .35s, --ba .35s, --bf .35s, --ft .35s, --fs .35s, --bt .35s, --bs .35s, --bob .35s;
 }
-/* Cut tube ends and a dark inner opening distinguish the baton from a capsule. */
-.relay-baton::before, .relay-baton::after { content: ""; position: absolute; top: -1px; height: 11px; border-radius: 50%; }
-.relay-baton::before { left: -3px; width: 7px; border: 1.5px solid #ffe29a; background: #62401a; box-shadow: inset 1px 0 1px #2f2315, -1px 0 0 #b98529; }
-.relay-baton::after { right: -2px; width: 5px; border: 1px solid #e8ba56; background: #b87c24; box-shadow: inset -1px 0 0 #ffe39a; }
-.relay-course[data-leg="1"] .relay-baton { left: 25%; }
-.relay-course[data-leg="2"] .relay-baton { left: 41.6667%; }
-.relay-course[data-leg="3"] .relay-baton { left: 58.3333%; }
-.relay-course[data-leg="4"] .relay-baton { left: 75%; }
-.relay-course[data-leg="5"] .relay-baton { left: 91.6667%; }
-.relay-course[data-leg="6"] .relay-baton { left: calc(100% - 48px); }
+.runner .upper, .runner .thigh { transform-origin: 19px 33px; }
+.runner .arm { transform-origin: 21px 18.5px; }
+.runner .fore { transform-origin: 21px 26.5px; }
+.runner .shin { transform-origin: 19px 44.5px; }
+.runner .upper { transform: rotate(var(--lean)); }
+.runner .arm.near { transform: rotate(var(--fa)); } .runner .arm.near .fore { transform: rotate(var(--ff)); }
+.runner .arm.far { transform: rotate(var(--ba)); } .runner .arm.far .fore { transform: rotate(var(--bf)); }
+.runner .thigh.near { transform: rotate(var(--ft)); } .runner .thigh.near .shin { transform: rotate(var(--fs)); }
+.runner .thigh.far { transform: rotate(var(--bt)); } .runner .thigh.far .shin { transform: rotate(var(--bs)); }
+.runner line { stroke-linecap: round; }
+.runner .limb { stroke: var(--skin); stroke-width: 3.6; }
+.runner .hand, .runner .head { fill: var(--skin); }
+.runner .far .limb { stroke: color-mix(in oklab, var(--skin), #000 22%); }
+.runner .far .hand { fill: color-mix(in oklab, var(--skin), #000 22%); }
+.runner .shoe { stroke: #fdfaf2; stroke-width: 3; }
+.runner .far .shoe { stroke: #cfc8b8; }
+.runner .shorts { stroke: var(--ink-900); stroke-width: 8.6; }
+.runner .torso { stroke: #fbf8f1; stroke-width: 8; }
+.runner .kit-band { stroke: var(--forest-600); stroke-width: 8; stroke-linecap: butt; }
+.runner .hair { fill: var(--hair); }
+.runner .eye { fill: #1b1410; }
+.runner .headband { stroke: var(--forest-600); stroke-width: 1.8; }
+.runner .baton { fill: var(--baton); stroke: #8a5a10; stroke-width: .6; }
+[data-pose]:not([data-baton]) .baton { display: none; }
+/* Illustration colors: one team kit, six teammates. */
+.runner-0 { --skin: #f2cfb0; --hair: #8a4a20; }
+.runner-1 { --skin: #7b4a2a; --hair: #15100c; }
+.runner-2 { --skin: #e3b07c; --hair: #2a1a10; }
+.runner-3 { --skin: #5a3622; --hair: #120d0a; }
+.runner-4 { --skin: #c58a52; --hair: #3b2416; }
+.runner-5 { --skin: #f7dcc6; --hair: #d8a647; }
+[data-pose="set"] .runner { --lean: 26deg; --fa: 28deg; --ff: -55deg; --ba: -38deg; --bf: -60deg; --ft: -40deg; --fs: 70deg; --bt: 26deg; --bs: 42deg; --bob: 4px; }
+[data-pose="run"] .runner, .relay-runner.moving .runner {
+  --lean: 14deg; --fa: 35deg; --ff: -80deg; --ba: -40deg; --bf: -85deg; --ft: -30deg; --fs: 15deg; --bt: 30deg; --bs: 35deg; --bob: -1px;
+  animation: run-cycle .52s linear infinite;
+}
+[data-pose="handoff"] .runner { --lean: 10deg; --fa: -82deg; --ff: -6deg; --ba: 35deg; --bf: -70deg; --ft: -25deg; --fs: 10deg; --bt: 28deg; --bs: 30deg; --bob: 1.5px; }
+[data-pose="receive"] .runner { --lean: 16deg; --fa: 78deg; --ff: 4deg; --ba: -35deg; --bf: -70deg; --ft: -18deg; --fs: 24deg; --bt: 22deg; --bs: 20deg; --bob: 2px; }
+[data-pose="hold"] .runner { --fa: -18deg; --ff: -62deg; }
+[data-pose="done"] .runner { --fa: -110deg; --ff: -60deg; }
+[data-pose="cheer"] .runner { --lean: -2deg; --fa: -112deg; --ff: -55deg; --ba: 150deg; --bf: 10deg; }
+/* A follow-up sends runners back up the track: they turn round rather than run backwards. */
+.relay-runner.moving[data-dir="back"] .runner { scale: -1 1; }
+@keyframes run-cycle {
+  0%, 100% { --fa: 35deg; --ff: -80deg; --ba: -40deg; --bf: -85deg; --ft: -30deg; --fs: 15deg; --bt: 30deg; --bs: 35deg; --bob: -1px; }
+  25% { --fa: 5deg; --ff: -85deg; --ba: -10deg; --bf: -85deg; --ft: -2deg; --fs: 8deg; --bt: -10deg; --bs: 95deg; --bob: 1px; }
+  50% { --fa: -40deg; --ff: -85deg; --ba: 35deg; --bf: -80deg; --ft: 30deg; --fs: 35deg; --bt: -30deg; --bs: 15deg; --bob: -1px; }
+  75% { --fa: -10deg; --ff: -85deg; --ba: 5deg; --bf: -85deg; --ft: -10deg; --fs: 95deg; --bt: -2deg; --bs: 8deg; --bob: 1px; }
+}
 .relay-legs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
 .relay-legs li + li { border-left: 1px solid var(--line); }
 .relay-leg {
@@ -479,7 +533,7 @@ dialog .action-row { margin-top: var(--space-6); }
   .run-list { max-height: 50dvh; }
   .workspace { padding-top: var(--space-5); }
   .start .hero { margin-top: calc(-1 * var(--space-5)); }
-  .hero .relay-baton { display: none; }
+  .hero-runner { display: none; }
   .hero::before { mask-image: linear-gradient(90deg, #0003, #000a); }
 }
 @media (max-width: 620px) {
@@ -498,9 +552,7 @@ dialog .action-row { margin-top: var(--space-6); }
   .preview .relay-leg { justify-items: start; text-align: left; padding: 14px; }
   .preview .leg-name { font: 700 var(--text-sm)/1.4 var(--font-ui); }
   .relay-zone { width: 14px; margin-left: -7px; }
-  .relay-course .relay-baton { width: 48px; height: 9px; }
-  .relay-course .relay-baton::before, .relay-course .relay-baton::after { height: 9px; }
-  .relay-course[data-leg="6"] .relay-baton { left: calc(100% - 36px); }
+  .relay-runner { height: 46px; } .preview .relay-runner { height: 64px; }
   .panel-heading { flex-direction: column-reverse; gap: var(--space-2); padding: var(--space-4) var(--space-4) 0; }
   .tabs { padding-inline: var(--space-4); } .panel-body { padding: var(--space-4); }
   .review-controls { padding: var(--space-3) var(--space-4); }
@@ -520,6 +572,48 @@ dialog .action-row { margin-top: var(--space-6); }
 
 /* Save as PDF prints only the finished report, in dark ink on white, whatever the theme. */
 #print-root { display: none; }
+/* Follow-up questions keep one color and shape each, from Discover to the report. The colors are
+   the first slots of a categorical set checked for color-blind separation in both themes. The
+   shape and the visible "F1" label also carry identity, so color is never the only cue. */
+:root {
+  --f1: light-dark(#6a4ce2, #9887ef); --f2: light-dark(#f47230, #e76624); --f3: light-dark(#00b894, #00a888);
+  --f4: light-dark(#257de0, #338ced); --f5: light-dark(#ee7fac, #e24d8b); --f6: light-dark(#008a17, #0aac23);
+}
+.fmark { display: inline-block; flex: none; width: .85em; height: .85em; background: var(--fmark); vertical-align: -.08em; }
+.fmark-1 { --fmark: var(--f1); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.fmark-2 { --fmark: var(--f2); clip-path: polygon(50% 2%, 100% 94%, 0 94%); }
+.fmark-3 { --fmark: var(--f3); clip-path: inset(9%); }
+.fmark-4 { --fmark: var(--f4); border-radius: 50%; }
+.fmark-5 { --fmark: var(--f5); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.fmark-6 { --fmark: var(--f6); clip-path: polygon(25% 6%, 75% 6%, 100% 50%, 75% 94%, 25% 94%, 0 50%); }
+.thread {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--line-strong);
+  border-radius: 99px; background: var(--surface); color: var(--ink); font-size: var(--text-xs); font-weight: 650;
+  line-height: 1.5; white-space: nowrap;
+}
+.thread-marks { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-right: var(--space-2); vertical-align: 1px; }
+.markdown .thread-hit { padding-left: var(--space-3); border-radius: 4px; box-shadow: inset 3px 0 0 var(--thread); background: color-mix(in srgb, var(--thread) 9%, transparent); }
+.thread-1 { --thread: var(--f1); } .thread-2 { --thread: var(--f2); } .thread-3 { --thread: var(--f3); }
+.thread-4 { --thread: var(--f4); } .thread-5 { --thread: var(--f5); } .thread-6 { --thread: var(--f6); }
+.thread-panel { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.thread-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.thread-panel p { font-size: var(--text-sm); }
+.thread-panel ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.thread-row {
+  display: grid; grid-template-columns: auto auto 1fr; column-gap: var(--space-2); row-gap: 2px; align-items: baseline;
+  width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: transparent; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer;
+}
+.thread-row small { grid-column: 3; color: var(--muted); font-size: var(--text-xs); }
+.thread-row:hover { border-color: var(--line-strong); background: var(--raised); }
+.thread-row.active { border-color: var(--ink); background: var(--raised); }
+ul.suggested { padding: 0; list-style: none; }
+ul.suggested li + li { margin-top: var(--space-1); }
+.answers-field { display: grid; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.answers-field legend { padding: 0 var(--space-1); font-size: var(--text-sm); font-weight: 650; }
+.answers-field label { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: 400; }
+.answers-field input { flex: none; width: auto; }
+
 @media print {
   @page { margin: 18mm 16mm; }
   html, body { background: #fff !important; }
@@ -533,6 +627,9 @@ dialog .action-row { margin-top: var(--space-6); }
   #print-root :is(p, li, blockquote) { orphans: 3; widows: 3; }
   #print-root blockquote { margin: 6pt 0; padding-left: 10pt; border-left: 2pt solid #999; }
   #print-root a { text-decoration: underline; }
+  #print-root { color-scheme: light; }
+  #print-root .fmark { background: var(--fmark) !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #print-root .thread { padding: 0 6px; border: 1px solid #888 !important; }
   #print-root button { all: unset; font: inherit; }
   #print-root button::before { content: "["; }
   #print-root button::after { content: "]"; }

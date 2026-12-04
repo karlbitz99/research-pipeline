@@ -55,7 +55,7 @@ target of deterministic saved-response replay; the editorial revision is a separ
 
 ## Default for every new run
 
-New CLI and dashboard runs use schema 5 and `report_format: structured-v1`, including both
+New CLI and dashboard runs use schema 6 and `report_format: structured-v1`, including both
 offline fixtures and topic-independent live runs. No editorial sidecar or manual Markdown
 repair is required for the default report structure and source trail.
 
@@ -64,17 +64,26 @@ repair is required for the default report structure and source trail.
    the quotation, IDs, and ledger entry, avoiding retyped, stitched, or paraphrased quotes.
 2. **Follow-up:** previously approved records are loaded from their integrity-checked review
    snapshot and retained unchanged. New records receive new IDs. Remaining search suggestions
-   become open gaps once the one semantic follow-up allowance is used.
+   become open gaps once the one semantic follow-up allowance is used. Each search that runs
+   becomes a follow-up question (F1, F2…), and each new record lists in `answers` the
+   questions it helps answer. Python rejects unknown IDs.
 3. **Draft:** the model returns separate fields for the main claim, supporting paragraphs,
    conclusion, disagreements, and limitations. Each claim/paragraph/conclusion identifies
    approved evidence IDs. Python writes consistent Markdown sections and individual citations.
 4. **Source trail:** Python generates References and Evidence trail from saved source metadata
    and approved evidence, including exact quotations, original URLs, retrieval times, and
    PDF pages or clearly labeled normalized segments. Only cited sources enter References.
+   After a follow-up search, a **Follow-up questions** section comes first. Each question has
+   a symbol (◆ F1, ▲ F2…) and a line naming the sources found for it and read, the evidence
+   that answers it, and the report sections citing that evidence. A question with no approved
+   answer is listed as still open, and one whose answers are not cited says so. References
+   say **Found for follow-up ◆ F1**, and the evidence trail says **Answers follow-up ◆ F1**.
+   The Draft must cite at least one answer for each answered question.
 5. **Review/export:** required section order, paragraph citations, known IDs, and exact excerpts
    are checked again. The authoritative narrative remains editable in `05_draft/draft.md`.
    Export writes `report.md` and `traceability.json`, including each cited paragraph's evidence
-   IDs and their source records. The dashboard opens the rendered report and citation inspector.
+   IDs and their source records, each claim's section and follow-up questions, and the trail
+   for each follow-up question. The dashboard opens the rendered report and citation inspector.
 
 `composition.json` saves the original structured model output. Human edits belong in the
 narrative of `draft.md`, above `<!-- report-provenance:start -->`. The region from that marker
@@ -90,7 +99,8 @@ evidence, code emits an explicit unanswered report with no fabricated citations;
 workflow completion, not successful research.
 
 Schema 4 changes how sources and text are chosen, not the report format. Schema 5 makes
-Evidence quote, and the Draft cite, each source the reviewer picked at Discover. See the
+Evidence quote, and the Draft cite, each source the reviewer picked at Discover. Schema 6
+traces follow-up questions from their sources to the report. See the
 [core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.
