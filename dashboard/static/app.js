@@ -504,9 +504,10 @@ function renderComposer() {
         el("input", {type: "checkbox", id: "guided", checked: true}), el("span", {}, "Pause for my review at each stage", el("small", {}, "Recommended while learning. Uncheck to advance automatically."))))),
     el("details", {class: "limits"}, el("summary", {}, "Request limits & usage"),
       el("p", {class: "muted"}, "Live research uses your own accounts and may cost money. These caps apply to this run and include retries."),
-      el("div", {class: "limits-grid"}, [["models", "Model requests", 8, 1, 50], ["searches", "Search requests", 5, 1, 20], ["source-target", "Usable source target", 3, 1, 50], ["sources", "Distinct source cap", 8, 1, 50], ["fetches", "Download attempt cap", 8, 1, 200], ["candidates", "Candidate pool cap", 10, 1, 200], ["output-tokens", "Output tokens per response", 4000, 256, 8000]].map(([id, name, value, min, max]) =>
+      el("div", {class: "limits-grid"}, [["models", "Model requests", 8, 1, 50], ["searches", "Search requests", 5, 1, 20], ["source-target", "Usable source target", 3, 1, 50], ["sources", "Distinct source cap", 8, 1, 50], ["fetches", "Download attempt cap", 8, 1, 200], ["candidates", "Candidate pool cap", 10, 1, 200], ["output-tokens", "Output tokens per reply", 4000, 256, 8000], ["output-ceiling", "Output token ceiling", 8000, 256, 16000]].map(([id, name, value, min, max]) =>
         el("div", {}, el("label", {for: id}, name), el("input", {id, type: "number", value, min, max, required: true})))),
-      el("p", {class: "muted"}, "A page that fails to download uses an attempt but doesn’t count toward the source target. Reserve sources are tried within these caps. Too few sources pauses the run, even in automatic mode.")),
+      el("p", {class: "muted"}, "A page that fails to download uses an attempt but doesn’t count toward the source target. Reserve sources are tried within these caps. Too few sources pauses the run, even in automatic mode."),
+      el("p", {class: "muted"}, "Output tokens per reply cover three research questions. Evidence and Draft get a third more for each extra question, including follow-ups, up to the ceiling. You pay only for tokens the model writes.")),
     el("div", {class: "composer-controls"},
       el("div", {class: "connections"}, ...[["hugging_face", "Hugging Face"], ["serpapi", "SerpApi"]].map(([id, name]) =>
         el("span", {}, el("i", {class: `status-dot${keys[id] ? "" : " absent"}`}), `${name}: ${keys[id] ? "key loaded" : "not set"}`)),
@@ -528,7 +529,7 @@ function renderComposer() {
 async function startLive(event) {
   event.preventDefault(); if (busy) return;
   const values = {mode: "live", question: $("#question").value, audience: $("#audience").value || $("#audience-other").value.trim(),
-    guided: $("#guided").checked, max_model_calls: Number($("#models").value), max_search_calls: Number($("#searches").value), max_sources: Number($("#sources").value), max_output_tokens: Number($("#output-tokens").value), target_sources: Number($("#source-target").value), max_fetch_calls: Number($("#fetches").value), candidate_pool: Number($("#candidates").value)};
+    guided: $("#guided").checked, max_model_calls: Number($("#models").value), max_search_calls: Number($("#searches").value), max_sources: Number($("#sources").value), max_output_tokens: Number($("#output-tokens").value), output_token_ceiling: Number($("#output-ceiling").value), target_sources: Number($("#source-target").value), max_fetch_calls: Number($("#fetches").value), candidate_pool: Number($("#candidates").value)};
   await createRun(values);
 }
 async function startDemo(fixture) {
@@ -704,7 +705,15 @@ function scoreboard(data) {
     el("div", {class: "score"}, ...(manifest.mode === "live" ? [
       meter("Model", usage.model_requests, limits.model_requests), meter("Search", usage.search_requests, limits.search_requests),
       data.guardrails ? meter("Downloads", usage.fetch_requests, limits.fetch_requests) : line("Downloads", usage.fetch_requests)]
-      : manifest.mode === "replay" ? [line("Saved responses reused", usage.cache_hits, "No live calls")] : [line("Scripted responses", usage.model_requests, "No paid calls")])));
+      : manifest.mode === "replay" ? [line("Saved responses reused", usage.cache_hits, "No live calls")] : [line("Scripted responses", usage.model_requests, "No paid calls")]),
+      replyBudget(data.output_budget, line)));
+}
+function replyBudget(budget, line) {
+  if (!budget) return null;
+  const grown = budget.stages["05_draft"];
+  return grown > budget.base
+    ? line("Reply budget", `${grown.toLocaleString()} tokens`, `Evidence and Draft, for ${budget.questions} research questions. Other stages: ${budget.base.toLocaleString()}.`)
+    : line("Reply budget", `${budget.base.toLocaleString()} tokens`, budget.scaled ? `Per model reply. Grows past ${budget.base_questions} research questions, up to ${budget.ceiling.toLocaleString()}.` : "Per model reply, at every stage.");
 }
 function rail(data) {
   const {manifest} = data, reviews = [...manifest.reviews].reverse(), usage = data.step_usage;
@@ -737,7 +746,7 @@ function rail(data) {
       el("dl", {class: "run-info"},
         fact("Run ID", el("span", {class: "mono"}, data.run_id)), manifest.derived_from && fact("Copied from", el("span", {class: "mono"}, manifest.derived_from), ". Scope approval inherited; saved responses reused where inputs match."),
         fact("Audience", data.brief.audience), fact("Model", manifest.settings.model, el("br"), `Provider: ${manifest.settings.provider}`),
-        fact("Reply length", `${manifest.settings.limits.max_output_tokens.toLocaleString()} output tokens per model reply`),
+        fact("Reply length", data.output_budget?.summary || `${manifest.settings.limits.max_output_tokens.toLocaleString()} output tokens per model reply`),
         fact("Usage", `${manifest.usage.external_requests} external requests · ${manifest.usage.fetch_requests} downloads`, el("br"), `${manifest.usage.prompt_tokens.toLocaleString()} input and ${manifest.usage.completion_tokens.toLocaleString()} output tokens`,
           usage && usage.total.unpriced < usage.total.model_calls && [el("br"), `${money(usage.total.cost)} in model calls, as reported by Hugging Face`]),
         fact("Generation", manifest.generation),
@@ -758,7 +767,7 @@ function renderPanel() {
       el("p", {}, current.diagnostic?.message || current.manifest.error || "Inspect the saved attempt and retry when the cause is resolved.")));
     if (current.diagnostic?.attempts) contents.push(...current.diagnostic.attempts.map(attempt => el("article", {class: "source-card"},
       el("h3", {}, `Attempt ${attempt.attempt + 1}: ${attempt.completion_tokens.toLocaleString()} / ${attempt.max_tokens.toLocaleString()} output tokens`),
-      el("p", {}, attempt.parse_error), button("Inspect saved response", () => loadArtifact(attempt.path), "button small"))));
+      el("p", {}, attempt.parse_error || attempt.note), button("Inspect saved response", () => loadArtifact(attempt.path), "button small"))));
   }
   if (stage.status === "queued") {
     contents.push(el("div", {class: "empty"}, icon("clock"), el("h3", {}, "Waiting for the baton"),
@@ -1224,11 +1233,16 @@ async function confirmRerun(stage, action = "rerun", documentFile = null) {
   const data = current, limits = data.manifest.settings.limits, usage = data.manifest.usage;
   const dialog = $("#rerun-settings");
   const copying = action !== "rerun";
-  const suggested = copying ? Math.max(4000, limits.max_output_tokens) : data.diagnostic?.kind === "output_token_limit" ? Math.min(8000, limits.max_output_tokens * 2) : limits.max_output_tokens;
+  const truncated = !copying && data.diagnostic?.kind === "output_token_limit";
+  const suggested = copying ? Math.max(4000, limits.max_output_tokens) : truncated ? Math.min(8000, limits.max_output_tokens * 2) : limits.max_output_tokens;
+  // A saved runtime sends one budget everywhere, so only the current runtime has a ceiling to set.
+  const scaling = copying || data.output_budget?.scaled;
+  const ceiling = Math.max(suggested, truncated ? Math.min(16000, data.diagnostic.attempts[0].max_tokens * 2) : limits.output_token_ceiling);
   const form = el("form", {onsubmit: async event => {
     event.preventDefault();
     if (selected !== data.run_id || current.review_token !== data.review_token) { toast("The run changed. Reopen the rerun controls.", true); dialog.close(); return; }
     const values = {max_model_calls: Number($("#rerun-models").value), max_search_calls: Number($("#rerun-searches").value), max_output_tokens: Number($("#rerun-tokens").value)};
+    if (scaling) values.output_token_ceiling = Number($("#rerun-ceiling").value);
     if (copying || data.guardrails) Object.assign(values, {
       target_sources: Number($("#rerun-target").value), max_sources: Number($("#rerun-sources").value),
       max_fetch_calls: Number($("#rerun-fetches").value), candidate_pool: Number($("#rerun-candidates").value)
@@ -1244,7 +1258,8 @@ async function confirmRerun(stage, action = "rerun", documentFile = null) {
     el("div", {class: "limits-grid"}, ...[
       ["rerun-models", "Model request cap", limits.model_requests, copying ? 1 : Math.max(1, usage.model_requests), 200],
       ["rerun-searches", "Search request cap", copying ? Math.max(5, limits.search_requests) : limits.search_requests, copying ? 1 : Math.max(1, usage.search_requests), 100],
-      ["rerun-tokens", "Output tokens per response", suggested, 256, 8000],
+      ["rerun-tokens", "Output tokens per reply", suggested, 256, 8000],
+      ...(scaling ? [["rerun-ceiling", "Output token ceiling", ceiling, 256, 16000]] : []),
       ...(copying || data.guardrails ? [
         ["rerun-target", "Usable source target", copying ? 3 : limits.target_sources, 1, 50],
         ["rerun-sources", "Distinct source cap", copying ? 8 : limits.sources, 1, 50],
@@ -1253,6 +1268,7 @@ async function confirmRerun(stage, action = "rerun", documentFile = null) {
       ] : [])
     ].map(([id, label, value, min, max]) => el("div", {}, el("label", {for: id}, label), el("input", {id, type: "number", value, min, max, required: true})))),
     el("p", {class: "muted"}, copying ? "Review the new run's caps. Source count is a coverage target; unsuccessful downloads still consume attempts." : `${usage.model_requests} model requests, ${usage.search_requests} searches, and ${usage.fetch_requests} downloads already used. Raising output tokens changes reply length, not the number of allowed requests.`),
+    el("p", {class: "muted"}, scaling ? "Output tokens per reply cover three research questions. Evidence and Draft get a third more for each extra question, up to the ceiling." : "This run’s saved runtime sends the same output-token budget at every stage."),
     data.manifest.mode === "live" && el("p", {class: "notice amber"}, "Live reruns may incur inference or search charges. Check the values before starting."),
     el("div", {class: "action-row"}, button("Cancel", () => dialog.close(), "button"), el("button", {type: "submit", class: "button primary"}, copying ? "Create guarded copy" : "Start stage rerun")));
   dialog.replaceChildren(form); dialog.showModal();

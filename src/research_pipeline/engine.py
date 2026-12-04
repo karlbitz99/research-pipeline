@@ -15,6 +15,7 @@ from urllib.parse import quote
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from pydantic import ValidationError
 
 from .acquisition import (
     FetchBudgetExceeded,
@@ -30,6 +31,7 @@ from .adapters import FixtureClient, LiveClient, Recorder, source_id
 from .context import bundle, messages
 from .models import (
     MAX_SELECTIONS,
+    SCALED_STAGES,
     SELECTIONS,
     STAGES,
     Audit,
@@ -50,6 +52,7 @@ from .models import (
     Settings,
     Source,
     SourceInventory,
+    output_token_budget,
 )
 from .reporting import (
     answer_issues,
@@ -118,13 +121,26 @@ def implementation_hash() -> str:
                              for path in sorted(Path(__file__).parent.glob("*.py"))}))
 
 
+def checked_settings(data: dict) -> Settings:
+    """Validate limits with a message the CLI and dashboard can show."""
+    try:
+        return Settings.model_validate(data)
+    except ValidationError as exc:
+        problems = []
+        for error in exc.errors():
+            field = ".".join(str(part) for part in error["loc"] if part != "limits")
+            message = error["msg"].removeprefix("Value error, ")
+            problems.append(f"{field}: {message}" if field else message)
+        raise PipelineError("Invalid limits: " + "; ".join(problems)) from exc
+
+
 def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Settings,
              inputs: list[Path] | None = None, fixture: str | None = None) -> Path:
     if mode not in {"demo", "live"}:
         raise PipelineError("New research must select demo or live mode.")
     settings = settings.model_copy(deep=True)
     settings.limits.target_sources = min(settings.limits.target_sources, settings.limits.sources)
-    settings = Settings.model_validate(settings.model_dump())
+    settings = checked_settings(settings.model_dump())
     if settings.limits.candidate_pool < settings.limits.target_sources:
         raise PipelineError("The candidate pool cannot be smaller than the usable-source target.")
     if mode == "demo" and fixture:
@@ -155,7 +171,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=6, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=7, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -320,7 +336,27 @@ class Runtime:
 
     def model(self, stage: str, instructions: dict, task: str, schema, validator=None):
         prompt = messages(instructions, self.run, task, self.manifest.settings.limits.context_chars)
-        return self.recorder.model(stage, prompt, schema, validator=validator)
+        return self.recorder.model(stage, prompt, schema, validator=validator,
+                                   max_tokens=self.reply_budget(stage))
+
+    def research_questions(self) -> int:
+        """The approved Scope's subquestions plus the follow-up questions numbered since."""
+        count = len(read_record(self.path("01_scope/plan.json"), ResearchPlan).subquestions)
+        inventory = self.path("03_read/sources.json")
+        if inventory.exists():
+            count += len(read_record(inventory, SourceInventory).follow_ups)
+        return count
+
+    def reply_budget(self, stage: str) -> int:
+        """Worked out when the stage calls the model, from files it has already approved.
+
+        Follow-up questions are numbered partway through a run, so the count at creation would
+        miss them. The approved files are unchanged by then, which keeps replay keys stable.
+        """
+        limits = self.manifest.settings.limits
+        if stage not in SCALED_STAGES:
+            return limits.max_output_tokens
+        return output_token_budget(limits, stage, self.research_questions())
 
     def generate(self, stage: str, state: GraphState) -> dict:
         round_ = state.get("round", 0)
@@ -1006,9 +1042,12 @@ def rerun(workspace: Path, run: Path, stage: str, auto_approve: bool = False,
           max_model_calls: int | None = None, max_search_calls: int | None = None,
           *, max_output_tokens: int | None = None, max_fetch_calls: int | None = None,
           max_sources: int | None = None, target_sources: int | None = None,
-          candidate_pool: int | None = None) -> Runtime:
+          candidate_pool: int | None = None, output_token_ceiling: int | None = None) -> Runtime:
     from .compat import is_legacy, legacy_rerun, pinned_version
     if pinned_version(run):
+        if output_token_ceiling is not None:
+            raise PipelineError("This run uses a saved runtime that sends the same output-token "
+                                "budget at every stage. Raise the output tokens per reply instead.")
         if is_legacy(run) and any(value is not None for value in (max_fetch_calls, max_sources, target_sources, candidate_pool)):
             raise PipelineError("Create a guarded copy before applying source-recovery settings to a legacy run.")
         return legacy_rerun(workspace, run, stage, auto_approve, max_model_calls, max_search_calls,
@@ -1023,10 +1062,11 @@ def rerun(workspace: Path, run: Path, stage: str, auto_approve: bool = False,
     settings = manifest.settings.model_dump()
     for key, value in (("model_requests", max_model_calls), ("search_requests", max_search_calls),
                        ("max_output_tokens", max_output_tokens), ("fetch_requests", max_fetch_calls),
-                       ("sources", max_sources), ("target_sources", target_sources), ("candidate_pool", candidate_pool)):
+                       ("sources", max_sources), ("target_sources", target_sources), ("candidate_pool", candidate_pool),
+                       ("output_token_ceiling", output_token_ceiling)):
         if value is not None:
             settings["limits"][key] = value
-    updated = Settings.model_validate(settings)
+    updated = checked_settings(settings)
     for key in ("model_requests", "search_requests", "fetch_requests"):
         if getattr(updated.limits, key) < getattr(manifest.usage, key):
             raise PipelineError("Request caps cannot be lower than requests already used.")
@@ -1075,7 +1115,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=6, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=7, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

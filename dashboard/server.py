@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from research_pipeline.compat import is_legacy
+from research_pipeline.compat import is_legacy, pinned_version
 from research_pipeline.engine import (
     Runtime,
     derive_run,
@@ -35,6 +35,8 @@ from research_pipeline.engine import (
     stage_name,
 )
 from research_pipeline.models import (
+    BASE_QUESTIONS,
+    SCALED_STAGES,
     STAGES,
     CoverageAssessment,
     Documents,
@@ -43,6 +45,7 @@ from research_pipeline.models import (
     RunManifest,
     Settings,
     SourceInventory,
+    output_token_budget,
 )
 from research_pipeline.storage import (
     PipelineError,
@@ -96,6 +99,15 @@ class RequestError(Exception):
         super().__init__(message)
 
 
+def rejection(detail: str) -> str:
+    """The reason saved with a rejected reply: a JSON string of checks, or schema errors."""
+    try:
+        value = json.loads(detail)
+    except json.JSONDecodeError:
+        return detail.strip().strip('"')  # Saved errors are cut at 1,000 characters.
+    return value if isinstance(value, str) else "The reply did not match the schema."
+
+
 class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -113,6 +125,7 @@ class NewRun(RequestModel):
     max_fetch_calls: int = Field(default=8, ge=1, le=200)
     candidate_pool: int = Field(default=10, ge=1, le=200)
     max_output_tokens: int = Field(default=4000, ge=256, le=8000)
+    output_token_ceiling: int = Field(default=8000, ge=256, le=16000)
     request_id: str = Field(min_length=8, max_length=100)
 
     @model_validator(mode="after")
@@ -122,6 +135,8 @@ class NewRun(RequestModel):
             raise ValueError("Enter a research question of at least three characters.")
         if self.target_sources > min(self.max_sources, self.candidate_pool):
             raise ValueError("The usable-source target cannot exceed the source or candidate cap.")
+        if self.output_token_ceiling < self.max_output_tokens:
+            raise ValueError("The output-token ceiling cannot be lower than the output tokens per reply.")
         return self
 
 
@@ -132,6 +147,7 @@ class Action(RequestModel):
     max_model_calls: int | None = Field(default=None, ge=1, le=200)
     max_search_calls: int | None = Field(default=None, ge=1, le=100)
     max_output_tokens: int | None = Field(default=None, ge=256, le=8000)
+    output_token_ceiling: int | None = Field(default=None, ge=256, le=16000)
     target_sources: int | None = Field(default=None, ge=1, le=50)
     max_sources: int | None = Field(default=None, ge=1, le=50)
     max_fetch_calls: int | None = Field(default=None, ge=1, le=200)
@@ -146,7 +162,8 @@ class Action(RequestModel):
     def settings_only_on_rerun(self):
         if self.action not in {"rerun", "guarded_copy"} and any(value is not None for value in (
             self.max_model_calls, self.max_search_calls, self.max_output_tokens,
-            self.target_sources, self.max_sources, self.max_fetch_calls, self.candidate_pool,
+            self.output_token_ceiling, self.target_sources, self.max_sources, self.max_fetch_calls,
+            self.candidate_pool,
         )):
             raise ValueError("Limit changes require a stage rerun to preserve replay history.")
         if self.coverage_decision and self.action != "approve":
@@ -312,6 +329,7 @@ class Dashboard:
             settings.limits.fetch_requests = payload.max_fetch_calls
             settings.limits.candidate_pool = payload.candidate_pool
             settings.limits.max_output_tokens = payload.max_output_tokens
+            settings.limits.output_token_ceiling = payload.output_token_ceiling
             question = payload.question
             fixture = payload.fixture if payload.mode == "demo" else None
             if fixture:
@@ -421,7 +439,8 @@ class Dashboard:
                     generation = runtime.manifest.generation + 1
                     write_json(run / f"history/dashboard-before-{generation}/manifest.json", previous)
                     changes = {key: value for key, value in payload.model_dump().items()
-                               if key.startswith("max_") and value is not None}
+                               if (key.startswith("max_") or key == "output_token_ceiling")
+                               and value is not None}
                     write_json(run / f"factory/dashboard-rerun-{generation}.json", {
                         "requested_at": timestamp(), "from_stage": stage, "limits": changes,
                         "previous_settings": previous["settings"],
@@ -430,6 +449,7 @@ class Dashboard:
                                     max_model_calls=payload.max_model_calls,
                                     max_search_calls=payload.max_search_calls,
                                     max_output_tokens=payload.max_output_tokens,
+                                    output_token_ceiling=payload.output_token_ceiling,
                                     max_fetch_calls=payload.max_fetch_calls,
                                     max_sources=payload.max_sources, target_sources=payload.target_sources,
                                     candidate_pool=payload.candidate_pool)
@@ -464,11 +484,14 @@ class Dashboard:
             setattr(settings.limits, key, value)
         settings.limits.search_requests = max(5, settings.limits.search_requests)
         settings.limits.max_output_tokens = max(4000, settings.limits.max_output_tokens)
+        settings.limits.output_token_ceiling = max(settings.limits.output_token_ceiling,
+                                                   settings.limits.max_output_tokens)
         if payload:
             for key, value in (("sources", payload.max_sources), ("target_sources", payload.target_sources),
                                ("fetch_requests", payload.max_fetch_calls), ("candidate_pool", payload.candidate_pool),
                                ("model_requests", payload.max_model_calls), ("search_requests", payload.max_search_calls),
-                               ("max_output_tokens", payload.max_output_tokens)):
+                               ("max_output_tokens", payload.max_output_tokens),
+                               ("output_token_ceiling", payload.output_token_ceiling)):
                 if value is not None:
                     setattr(settings.limits, key, value)
 
@@ -774,12 +797,55 @@ class Dashboard:
                           "downloads": usage.fetch_requests, "cost": cost, "unpriced": unpriced,
                           "search_price": search_price if search_price and search_price > 0 else None}}
 
+    def output_budget(self, run: Path, manifest: RunManifest) -> dict:
+        """The output tokens each stage's model reply may use; never makes a model call.
+
+        The current runtime gives Evidence and Draft more room for each research question beyond
+        BASE_QUESTIONS. A saved runtime sends max_output_tokens at every stage.
+        """
+        limits = manifest.settings.limits
+        scaled = not pinned_version(run)
+        questions = None
+        try:
+            questions = len(read_json(run / "01_scope/plan.json")["subquestions"])
+            # Read numbers follow-up questions for Evidence; Discover shows them a step earlier.
+            for relative in ("03_read/sources.json", "02_discover/sources.json"):
+                if (run / relative).exists():
+                    questions += len(read_json(run / relative).get("follow_ups", []))
+                    break
+        except (PipelineError, OSError, KeyError, TypeError, AttributeError):
+            questions = None  # No approved Scope yet, or a handoff is mid-edit.
+        base, ceiling = limits.max_output_tokens, limits.output_token_ceiling
+        stages = {stage: output_token_budget(limits, stage, questions)
+                  if scaled and questions is not None else base for stage in STAGES}
+        grown = stages[SCALED_STAGES[-1]]
+        if not scaled:
+            summary = f"{base:,} output tokens per model reply at every stage (saved runtime)."
+        elif questions is None:
+            summary = (f"{base:,} output tokens per model reply. Evidence and Draft get more for each "
+                       f"research question beyond {BASE_QUESTIONS}, up to {ceiling:,}.")
+        elif grown > base:
+            summary = (f"{base:,} output tokens per model reply; Evidence and Draft get {grown:,} for "
+                       f"{questions} research questions ({base:,} covers {BASE_QUESTIONS}, "
+                       f"ceiling {ceiling:,}).")
+        else:
+            summary = (f"{base:,} output tokens per model reply. {questions} research "
+                       f"question{'' if questions == 1 else 's'}; Evidence and Draft would get more "
+                       f"beyond {BASE_QUESTIONS}, up to {ceiling:,}.")
+        return {"scaled": scaled, "questions": questions, "base_questions": BASE_QUESTIONS,
+                "base": base, "ceiling": ceiling if scaled else base, "stages": stages,
+                "scaled_stages": list(SCALED_STAGES) if scaled else [], "summary": summary}
+
     def model_diagnostic(self, run: Path, manifest: RunManifest) -> dict | None:
-        """Diagnose saved output; never make a model call or expose source text."""
+        """Diagnose saved output; never make a model call or expose source text.
+
+        Separates replies cut off at the output-token budget from complete replies that the
+        stage's checks rejected, which a larger budget would not fix.
+        """
         if manifest.status != "failed" or not manifest.pending_stage:
             return None
-        attempts = []
-        latest_response = 0
+        budget = self.output_budget(run, manifest)["stages"][manifest.pending_stage]
+        rows, latest_response = [], 0
         for path in (run / "recordings").glob("*.json"):
             if path.stat().st_size > 2_000_000:
                 continue
@@ -787,43 +853,71 @@ class Dashboard:
             request = record.get("request", {})
             if record.get("kind") != "model" or request.get("stage") != manifest.pending_stage:
                 continue
-            if request.get("max_tokens") != manifest.settings.limits.max_output_tokens:
+            if request.get("max_tokens") != budget:
                 continue
             latest_response = max(latest_response, path.stat().st_mtime)
             response = record.get("response", {})
             data = response.get("data", {})
             if not response.get("ok") or not isinstance(data.get("content"), str):
                 continue
+            usage = data.get("usage") or {}
+            tokens = usage.get("completion_tokens", 0) or 0
+            messages = request.get("messages") or [{}]
+            row = {"path": str(path.relative_to(run)), "attempt": request.get("attempt"),
+                   "max_tokens": budget, "completion_tokens": tokens,
+                   "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get(
+                       "reasoning_tokens", 0),
+                   "at_limit": bool(budget and tokens >= budget), "parse_error": None,
+                   "modified": path.stat().st_mtime, "prompt": canonical(messages),
+                   # A retry repeats the first prompt and adds why the first reply failed.
+                   "retried": canonical(messages[:-1]) if request.get("attempt") else None,
+                   "feedback": str(messages[-1].get("content", "")) if request.get("attempt") else ""}
             try:
                 json.loads(data["content"])
             except json.JSONDecodeError as exc:
-                usage = data.get("usage") or {}
-                tokens = usage.get("completion_tokens", 0) or 0
-                cap = request.get("max_tokens", 0)
-                reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)
-                attempts.append({"path": str(path.relative_to(run)), "attempt": request.get("attempt"),
-                                 "max_tokens": cap, "completion_tokens": tokens,
-                                 "reasoning_tokens": reasoning, "at_limit": bool(cap and tokens >= cap),
-                                 "parse_error": f"{exc.msg} (line {exc.lineno}, column {exc.colno})",
-                                 "modified": path.stat().st_mtime})
-        if not attempts:
+                row["parse_error"] = f"{exc.msg} (line {exc.lineno}, column {exc.colno})"
+            rows.append(row)
+        if not rows:
             return None
-        attempts.sort(key=lambda row: row["modified"], reverse=True)
-        if latest_response > attempts[0]["modified"]:
-            return None  # A newer valid response or provider error supersedes these failures.
-        attempts = attempts[:2]
-        truncated = all(row["at_limit"] for row in attempts)
+        rows.sort(key=lambda row: row["modified"], reverse=True)
+        if latest_response > rows[0]["modified"]:
+            return None  # A newer provider error supersedes these replies.
+        prefix = "Model output remained invalid or unavailable after two attempts: "
+        last = rows[0]
+        if last["parse_error"]:
+            attempts = [row for row in rows if row["parse_error"]][:2]
+            kind = "output_token_limit" if all(row["at_limit"] for row in attempts) else "invalid_json"
+        elif (manifest.error or "").startswith(prefix) and last["attempt"] == 1:
+            first = next((row for row in rows if row["prompt"] == last["retried"]), None)
+            attempts, kind = [row for row in (last, first) if row], "rejected"
+            if any(row["parse_error"] or row["at_limit"] for row in attempts):
+                return None
+        else:
+            return None  # The newest reply was valid JSON; the failure came from somewhere else.
         cap = attempts[0]["max_tokens"]
-        if truncated:
+        if kind == "output_token_limit":
             message = (f"The saved model responses reached their {cap:,}-token output limit before "
                        "finishing valid JSON. Model-request count and response length are separate limits. "
                        f"{manifest.usage.model_requests} of "
                        f"{manifest.settings.limits.model_requests} model requests have been used. "
                        "Rerun this stage with a larger response allowance and concise evidence.")
-        else:
+        elif kind == "invalid_json":
             message = "Saved model responses contain invalid JSON. Inspect the attempt details before retrying."
-        return {"kind": "output_token_limit" if truncated else "invalid_json",
-                "message": message, "attempts": attempts}
+        else:
+            final = rejection(manifest.error.removeprefix(prefix))
+            if len(attempts) == 2:
+                attempts[1]["note"] = "Rejected: " + rejection(
+                    last["feedback"].split("Validation errors: ", 1)[-1])
+            attempts[0]["note"] = "Rejected: " + final
+            used = " and ".join(f"{row['completion_tokens']:,}" for row in reversed(attempts))
+            message = (f"{'Both replies were' if len(attempts) == 2 else 'The reply was'} complete "
+                       f"({used} of {cap:,} output tokens), so the output-token budget was not the "
+                       f"limit: the stage's checks rejected {'them' if len(attempts) == 2 else 'it'}. "
+                       f"Last reason: {final} Retrying asks the model again under the same rules.")
+        for row in attempts:
+            for key in ("prompt", "retried", "feedback"):
+                row.pop(key)
+        return {"kind": kind, "message": message, "attempts": attempts}
 
     def can_reopen_evidence(self, run: Path, manifest: RunManifest) -> bool:
         """Only a failed saved review can reopen; failed generation needs a retry.
@@ -1230,6 +1324,7 @@ class Dashboard:
                   "editable": sorted(self.editable(run_id)), "report_available": "report.md" in paths,
                   "review_token": review_token(manifest),
                   "diagnostic": self.model_diagnostic(run, manifest), "search_budget": search_info,
+                  "output_budget": self.output_budget(run, manifest),
                   "evidence_validation": self.evidence_validation(run),
                   "can_reopen_evidence": self.can_reopen_evidence(run, manifest),
                   "reviewed_evidence": self.reviewed_evidence(run, manifest),

@@ -281,7 +281,7 @@ def test_failed_evidence_review_reopens_without_generation_and_replays_edits(das
     assert dashboard.manifest(result["target_run_id"]).usage.external_requests == 0
 
 
-@pytest.mark.parametrize("version", ["v2", "v3", "v4", "v5"])
+@pytest.mark.parametrize("version", ["v2", "v3", "v4", "v5", "v6"])
 def test_reopening_evidence_keeps_an_older_run_loadable(dashboard, version):
     import importlib
 

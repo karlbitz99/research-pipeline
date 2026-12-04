@@ -9,6 +9,7 @@ from research_pipeline.compat import (
     V3_HASH,
     V4_HASH,
     V5_HASH,
+    V6_HASH,
     freeze_legacy_contracts,
     legacy_module,
 )
@@ -42,7 +43,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 6 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 7 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -225,7 +226,7 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
 
 
 @pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH),
-                                                       ("v5", 5, V5_HASH)])
+                                                       ("v5", 5, V5_HASH), ("v6", 6, V6_HASH)])
 def test_saved_runtime_is_pinned_across_resume_rerun_and_replay(workspace, version, schema, expected):
     import importlib
     old = legacy_module(version)

@@ -14,7 +14,9 @@ V2_HASH = "204c2ebc8a2497b23cb2de0551dc1feda55fb05123592814a5e3ee12b78c2513"
 V3_HASH = "e4f91eae652ff8a6411f7829ef852bbe388b1b5a8ed6b7a917857ab4364ba0af"
 V4_HASH = "d1ec6b3c6cbeb0d8dbadc17e5f21b337084a5cb24311e0f876de4ad4fee5c9a5"
 V5_HASH = "61e5570f2ee856356ab096be5eb795913680abb6a5dfb5959727650b9d64134f"
-VERSIONS = {"v1": V1_HASH, "v2": V2_HASH, "v3": V3_HASH, "v4": V4_HASH, "v5": V5_HASH}
+V6_HASH = "6fd702a54bed99284b5c602c4fdbe6beab7adbf9c371035b890890253381c149"
+VERSIONS = {"v1": V1_HASH, "v2": V2_HASH, "v3": V3_HASH, "v4": V4_HASH, "v5": V5_HASH,
+            "v6": V6_HASH}
 
 
 def pinned_version(run: Path) -> str | None:

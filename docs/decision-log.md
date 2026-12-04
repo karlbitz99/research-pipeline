@@ -199,3 +199,23 @@ open. Verify lists open questions as limitations.
 The schema-5 runtime and contracts are bundled byte for byte as `legacy/v5`, so saved schema-5
 runs keep their behavior. The demo fixtures now include one source that only a follow-up
 search finds, so the offline demos can show the trail.
+
+## Reply budget grows with the research questions
+
+`max_output_tokens` is the budget for one model reply, sized for three research questions
+(`BASE_QUESTIONS`). Evidence and Draft get the same share again for each question beyond three:
+the approved Scope's subquestions plus follow-up questions F1, F2… (`output_token_budget` in
+`models.py`), up to `output_token_ceiling` (default 8,000; `--output-token-ceiling`, or the
+dashboard's **Output token ceiling**). A ceiling equal to the per-reply budget turns growth off.
+Scope, Discover, Read and Verify keep the set budget.
+
+- **Worked out when a stage calls the model, not when the run is created.** Follow-up questions
+  are numbered partway through a run, and a reviewer can edit the subquestions at Scope, so the
+  count at creation would be wrong. The count comes from approved files, which `check_upstream`
+  keeps unchanged, so replay sends the same `max_tokens` and hits its recordings.
+- **The dashboard shows the effective budget** (scoreboard and Run details) and tells a reply cut
+  off at the budget apart from a complete reply that the stage's checks rejected. A larger budget
+  fixes only the first.
+
+The schema-6 runtime and contracts are bundled byte for byte as `legacy/v6`; new runs are
+schema 7. A schema-6 run sends one budget at every stage and refuses a ceiling on rerun.
