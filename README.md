@@ -73,10 +73,30 @@ Saved runs stay in the sidebar, and you can close the dashboard at a review and 
 you restore them or delete them for good.
 Review activity shows the model calls, tokens, cost, searches, and downloads each step used.
 A finished report can be saved as a PDF from the browser's print window.
-The pages work on a phone-sized window and follow your light or dark setting.
+The pages work on a phone-sized window and follow your light or dark setting; see
+[Use it on your phone](#use-it-on-your-phone).
 
 The dashboard is for one person on one computer. API keys stay on the local server. See the
 [dashboard guide](docs/dashboard.md) for a full walkthrough and troubleshooting.
+
+### Use it on your phone
+
+There are two ways to use Research Relay on an iPhone.
+
+**As a remote for your Mac (ready to use).** The dashboard keeps running on the Mac, with your
+keys and saved runs, and the phone opens it over [Tailscale](https://tailscale.com), a private
+network between your own devices. Run `tailscale serve --bg 8765` once, start the dashboard
+with `--allow-host` and your Mac's tailnet name, then open that address in Safari. **Add to
+Home Screen** gives you a full-screen **Relay** app. The Mac must stay awake. The dashboard has
+no login, so never use `tailscale funnel`, which publishes to the internet. See
+[Use Research Relay from your iPhone](docs/operations.md#use-research-relay-from-your-iphone).
+
+**As an app on the phone (early).** `ios/` builds an iOS app that runs the whole pipeline on
+the device. Both offline demos finish in the iOS simulator with reports identical to the
+desktop. It has not been tried on a physical iPhone, and it has no way to enter API keys yet,
+so live research doesn't run there. Building it needs a Mac with Xcode and Rust, and an install
+made with a free Apple ID lasts 7 days. See the [iPhone app notes](docs/ios.md) for build steps
+and the remaining work.
 
 ## How it works
 
@@ -324,6 +344,7 @@ The display name is Research Relay. The command is still `research` and the pack
 | Learn the project step by step | [Learning guide](docs/learning-guide.md), [glossary](docs/glossary.md), [learning journal](docs/learning-journal.md) |
 | Present it to a mentor | [Mentor walkthrough](docs/mentor-walkthrough.md), [submission guide](docs/submission-guide.md) |
 | Use it day to day | [Dashboard guide](docs/dashboard.md), [operations](docs/operations.md), [live setup](docs/live-setup.md) |
+| Use it on an iPhone | [Phone remote over Tailscale](docs/operations.md#use-research-relay-from-your-iphone), [iPhone app notes](docs/ios.md) |
 | Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [design system](docs/design-system.md), [ICM paper notes](docs/icm-paper-notes.md) |
 | Judge a report | [Evaluation rubric](docs/evaluation.md), [report quality](docs/report-quality.md), [source guardrails](docs/source-guardrails.md) |
 | See what was tested and what went wrong | [Validation record](docs/validation.md), [Evidence failure](docs/evidence-debug.md), [quotation review](docs/evidence-review.md), [follow-up evidence](docs/followup-evidence.md) |
