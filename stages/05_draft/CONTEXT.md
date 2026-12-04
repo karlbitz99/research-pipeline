@@ -27,6 +27,7 @@ invention priority. Missing independent confirmation is a limitation, not a disa
 The conclusion synthesizes the answer and its limits without introducing new facts.
 Use only approved evidence and expose remaining gaps; do not fill them with model memory.
 Cite at least one evidence item from each source the reviewer picked; the task names them.
+A pick released at Evidence (`released_picks`) or found off topic at Read need not be cited.
 An evidence item's `answers` lists the follow-up questions (follow_ups.json) it answers. For
 each follow-up question with approved answers, cite at least one of them where the report
 addresses it; the task names them.
@@ -42,7 +43,9 @@ the original model response and is not authoritative after human edits.
 ## Verify
 
 Python requires Main claim, Supporting analysis, Disagreements, Limitations and open
-questions, and Conclusion, with citations on every claim/support/conclusion paragraph.
+questions, and Conclusion, with citations on every claim/support/conclusion paragraph. A
+rejected reply is retried once; the retry names the problems and restates that evidence IDs go
+only in evidence_ids, never in the text.
 Unknown IDs and mismatched excerpts block approval. The generated Follow-up questions section
 shows, for each follow-up, the sources found for it, its answers, and the sections citing them. Bibliography and source trail are
 assembled from saved metadata, with PDF pages or normalized segment labels. Human and

@@ -15,8 +15,11 @@
 
 ## Process
 
-`passages.json` lists each source with its title, host, and passages in reading order. Each
-passage is `[passage_id, text]`. Some text of a source may have been left out.
+`passages.json` lists each source with its title, host, quality, and passages in reading
+order. Each passage is `[passage_id, text]`. Some text of a source may have been left out.
+`quality` is `off_topic` when Read found that a source's saved text does not match its title
+and search preview, as when a site served its home page; quote such a source only for a passage
+that truly bears on the question.
 
 Select up to six NEW, useful passages using only their passage_id. Return a claim, kind
 (supported, inference, or conflict), and a short explanation for each selection. Python
@@ -31,8 +34,10 @@ a passage from an earlier source can answer a follow-up. In a follow-up round, p
 passages that answer the follow-up questions; state in gaps any that remain unanswered.
 
 Sources marked `reviewer_pick` were chosen by the reviewer. Select at least one passage from
-each, the one that bears most directly on the question; each pick allows one passage more than
-six. Prefer coverage across sources. Distinguish invention in a place from an inventor merely
+each pick the task names, the one that bears most directly on the question; each pick allows one
+passage more than six. If none of a named pick's passages bears on the question, do not quote it:
+list it in `unusable_picks` with the reason. A claim that a passage has nothing relevant is a
+gap, not evidence, and never answers a follow-up question. Prefer coverage across sources. Distinguish invention in a place from an inventor merely
 born, educated, or employed there. Attribute institutional self-reports and research in
 progress. Prior approved items and their IDs are retained unchanged during follow-up;
 select only additional passages. State gaps instead of implying the small selection is
@@ -43,12 +48,17 @@ exhaustive. Propose at most two targeted follow-up queries when additional sourc
 `04_evidence/evidence.json` is authoritative and editable. `evidence.md` is a generated view.
 `passages.json`, `passage_index.json`, `previous_evidence.json`, and `follow_ups.json` are not
 editable handoffs. A reviewer may correct an item's `answers`.
+`released_picks` lists reviewer picks the Draft need not cite, each with a `reason` and `by`
+(`model` for an `unusable_picks` entry, `reviewer` for one added by hand). Approving the review
+accepts them; they reach the report's limitations.
 There is one semantic follow-up round within shared budgets. Unperformed suggestions
 remain visible as gaps. A later pass cannot silently rewrite approved records.
 
 ## Verify
 
-Python rejects unknown passage IDs, unknown follow-up IDs in `answers`, and a selection that
-skips a reviewer pick, and copies exact quotations. Reviewed edits are still
+Python rejects unknown passage IDs, unknown follow-up IDs in `answers`, a selection that
+neither quotes nor lists a named pick, and a claim that the passage has nothing relevant, and
+copies exact quotations. Approval also requires each pick with on-topic text to be quoted or
+released with a reason, and rejects such non-answer claims. Reviewed edits are still
 checked against saved source text. Exact matching does not prove the interpretation:
 inspect claim scope, attribution, inference, and coverage before approval.

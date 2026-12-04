@@ -100,7 +100,9 @@ workflow completion, not successful research.
 
 Schema 4 changes how sources and text are chosen, not the report format. Schema 5 makes
 Evidence quote, and the Draft cite, each source the reviewer picked at Discover. Schema 6
-traces follow-up questions from their sources to the report. See the
+traces follow-up questions from their sources to the report. Schema 8 excuses a pick whose saved
+text doesn't match its own title, lets Evidence release a pick with nothing usable, with a
+reason, and keeps a "nothing relevant found" claim out of the evidence. See the
 [core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.

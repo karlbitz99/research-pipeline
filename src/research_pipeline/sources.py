@@ -188,6 +188,50 @@ def words(text: str) -> list[str]:
     return [word for word in re.findall(r"[^\W_]{3,}", text.lower()) if word not in STOPWORDS]
 
 
+# A page is judged only with this many distinctive words to go on, and is off topic when its
+# saved text contains fewer than a third of them. Live pages have matched 70% or more.
+MIN_TOPIC_WORDS = 6
+# Scripts written without spaces can't be split into words this way, so they aren't judged.
+UNSPACED = re.compile(r"[฀-๿぀-ヿ一-鿿가-힣]")
+
+
+def stem(word: str) -> str:
+    """Fold a few English endings, so "causes" finds "cause" and "mortalities" "mortality"."""
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("ing") and len(word) > 5:
+        return word[:-3]
+    if word.endswith("ed") and len(word) > 4:
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def topic_words(text: str, exclude: set[str] = frozenset()) -> set[str]:
+    return {stem(word) for word in re.findall(r"[^\W\d_]{4,}", text.lower())
+            if word not in STOPWORDS and word not in exclude}
+
+
+def topic_match(title: str, snippet: str, location: str, text: str) -> tuple[int, int]:
+    """How many distinctive words of a source's title and search preview its saved text has.
+
+    A search result's title and preview come from the page the search engine saw. Saved text
+    that shares few of their words is usually something else: the site's home page, a login
+    wall, or a page that only links to the real document. Words in the host name are left out,
+    since every page of a site carries them. Returns (found, total); total 0 means not judged.
+    """
+    if UNSPACED.search(title + snippet):
+        return 0, 0
+    host = set(re.findall(r"[^\W\d_]+", (urlsplit(location).hostname or "").lower()))
+    wanted = topic_words(f"{title} {snippet}", host)
+    return len(wanted & topic_words(text)), len(wanted)
+
+
+def off_topic(found: int, total: int) -> bool:
+    return total >= MIN_TOPIC_WORDS and found * 3 < total
+
+
 def relevance(texts: list[str], question: str) -> list[float]:
     """BM25: a rare question word counts for more than one that appears in most passages."""
     counts = [Counter(words(text)) for text in texts]

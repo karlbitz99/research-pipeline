@@ -125,7 +125,7 @@ Existing runs retain their saved settings.
 8. Select **Replay saved responses**. A separate run reproduces the saved report without
    live services. To demonstrate revision history, select a completed stage and **Rerun**
    it. A dialog explains dependent-output invalidation and lets you review the model-call
-   cap, search cap, output tokens per reply, and, on schema-7 runs, the output-token
+   cap, search cap, output tokens per reply, and, on schema-7 and later runs, the output-token
    ceiling. Choose **Start stage rerun** to execute.
    Earlier revisions remain under `history/`. Request counts are cumulative across reruns.
    Previous settings are archived before a limit change; the new execution generation
@@ -210,6 +210,12 @@ instead: it shows the tokens each reply used against its budget, so you can see 
 budget would not help, and each attempt's rejection reason. A Draft that must cite a
 reviewer pick or an answered follow-up question, for example, needs usable evidence for it;
 fix that at Evidence, then retry.
+
+From schema 8, a Read source whose saved text doesn't match its title and search preview is
+marked **Doesn’t match its title · not counted**, with the opening of what was saved. At the
+Evidence gate, a pick the model found nothing usable in is listed as set aside with its reason.
+The Evidence form's **Your picks with nothing usable** sets one aside by hand, with a reason, or
+unticks the model's; approving accepts the list.
 The Evidence contract now asks for at most six concise records and exact contiguous
 excerpts; remaining coverage gaps must stay visible.
 

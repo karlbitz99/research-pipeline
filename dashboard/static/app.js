@@ -168,6 +168,9 @@ const PLAIN = [
   [/^Only (\d+) usable sources are available; the target is (\d+)\.$/, (_, n, goal) => `Only ${n} of the ${goal} sources needed have enough readable text.`],
   [/^Usable sources do not meet the baseline of two distinct source origins\.$/, () => "All the readable sources come from one website. Aim for at least two different sites."],
   [/^(.*) \(S[0-9a-f]+\) has only ([\d,]+) characters of full sentences, so it does not count\. It may be a banner, login page, or catalogue entry\.$/, (_, title, n) => `${title} has only ${n} characters of full sentences, so it doesn’t count. It may be a cookie banner, login page, or catalogue entry.`],
+  [/^Reviewer pick (.*) \(S[0-9a-f]+\) has saved text that contains only (\d+) of (\d+) words from its title and search preview, so it does not count and Evidence need not quote it\. .*$/s, (_, title, n, of) => `Your pick “${title}” doesn’t match its own title: its saved text has only ${n} of the ${of} words from its title and search preview. It may be the site’s home page or a page that links to the real document. It doesn’t count, and Evidence doesn’t have to quote it.`],
+  [/^(.*) \(S[0-9a-f]+\) has saved text that contains only (\d+) of (\d+) words from its title and search preview, so it does not count\. .*$/s, (_, title, n, of) => `${title} doesn’t match its own title: its saved text has only ${n} of the ${of} words from its title and search preview. It may be the site’s home page or a page that links to the real document, so it doesn’t count.`],
+  [/^Reviewer pick (.*) \(S[0-9a-f]+\) was released at Evidence: (.*)$/s, (_, title, why) => `Your pick “${title}” was set aside at Evidence because nothing in it was usable: ${why}`],
   [/^Reviewer pick (.*) \(S[0-9a-f]+\) cannot be used: (.*)$/s, (_, title, why) => `Your pick “${title}” couldn’t be used. ${plain(why)}`],
   [/^Reviewer pick (.*) \(S[0-9a-f]+\) is not cited in the report\.$/, (_, title) => `Your pick “${title}” isn’t cited in the report.`],
   [/^It was not downloaded before the download budget ran out\.$/, () => "The download limit was reached before it."],
@@ -696,7 +699,7 @@ function meter(label, used, limit, note = "", countsUp = false) {
 function scoreboard(data) {
   const {manifest, source_counts: counts} = data, {usage, settings: {limits}} = manifest, records = data.summary.evidence?.items?.length;
   const line = (label, value, note) => el("div", {}, el("div", {class: "score-line"}, el("span", {}, label), el("strong", {}, value)), note && el("p", {class: "score-note"}, note));
-  const sources = [counts.selected && `${counts.selected} selected`, counts.unavailable && `${counts.unavailable} unavailable`, counts.short && `${counts.short} with little text`].filter(Boolean).join(" · ");
+  const sources = [counts.selected && `${counts.selected} selected`, counts.unavailable && `${counts.unavailable} unavailable`, counts.short && `${counts.short} with little text`, counts.off_topic && `${counts.off_topic} not matching their titles`].filter(Boolean).join(" · ");
   return el("section", {class: "card", "aria-labelledby": "scoreboard-title"}, el("h2", {id: "scoreboard-title"}, "Scoreboard"),
     el("div", {class: "score"},
       meter("Usable sources", counts.usable, counts.target, sources || "Counted after Read", true),
@@ -815,7 +818,8 @@ function renderPanel() {
       contents.push(...inventory.sources.filter(source => !thread || foundFor(source).includes(thread)).map(source => el("article", {class: "source-card"}, el("div", {class: "pills"}, pill(sourceLabel(source), ["failed", "unavailable"].includes(source.status) ? "red" : ["read", "partial"].includes(source.status) ? "teal" : "amber"),
         source.reviewer_pick && pill("Your pick", "blue"), ...foundFor(source).map(id => followTag(id, "Found for ")),
         stageIndex === 1 && canSwap() && line.has(source.id) && pill(`Read order ${line.get(source.id)}`),
-        stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
+        stageIndex === 2 && current.source_text[source.id]?.short && pill(current.source_text[source.id].usable ? "Very little text" : "Very little text · not counted", "amber"),
+        stageIndex === 2 && current.source_text[source.id]?.off_topic && pill("Doesn’t match its title · not counted", "amber"), el("span", {class: "muted mono"}, source.id)),
         el("h3", {}, source.title), externalLink(source.location, source.location),
         stageIndex === 1 && snippet(source), source.note && el("p", {class: "muted"}, source.status === "partial" && source.total_segments
           ? `Evidence gets ${source.selected_segments} of ${source.total_segments} passages from this page: the ones that share the most words with your question. The rest were left out to stay within the model’s length limit.`
@@ -858,6 +862,12 @@ function renderPanel() {
       current.manifest.schema_version >= 6 && el("p", {}, "If you search again, each becomes a follow-up question with the mark shown. The mark then follows it to the sources found for it, the quotes that answer it, and the report."),
       current.manifest.pending_stage === "04_evidence" && el("p", {}, current.can_follow_up ? "Approving goes on to Draft and lists these as open questions. Search again first saves this Evidence, then returns to Discover once to run them. That uses more requests."
         : "The follow-up round or a source or request limit is used up, so these can’t run. Approving goes on to Draft and lists them as open questions.")));
+    // Schema 8: picks set aside because nothing in their saved text bears on the question.
+    const released = summary.evidence.released_picks || [];
+    if (released.length) contents.push(el("div", {class: "notice amber"},
+      el("strong", {}, released.length === 1 ? "One of your picks is set aside" : `${released.length} of your picks are set aside`),
+      el("ul", {}, released.map(item => el("li", {}, el("strong", {}, sourceName(item.source_id)), ` · ${item.by === "model" ? "the model found nothing usable in it" : "set aside by you"}: ${item.reason}`))),
+      current.manifest.pending_stage === "04_evidence" && el("p", {}, "Approving accepts this: the report won’t have to cite these picks, and the reasons are listed with its limitations. To keep one, edit the evidence handoff, untick it, and add a quote from it.")));
     if (thread) contents.push(el("p", {class: "notice"}, followTag(thread), ` Showing the quotes that answer ${thread}. `, button("Show everything", () => { threadFilter = null; renderRun(); }, "button small")));
     contents.push(...summary.evidence.items.filter(item => !thread || item.answers?.includes(thread)).map(item => {
       const check = validation?.items.find(record => record.id === item.id);
@@ -904,7 +914,9 @@ function snippet(source) {
 function extractedText(text) {
   if (!text?.characters) return null;
   return [el("p", {class: "muted"}, `${text.characters.toLocaleString()} characters available to Evidence${text.pinned.length ? ` · ${text.pinned.length} added by you` : ""}`),
-    text.short && el("blockquote", {class: "source-opening"}, text.opening, text.characters > text.opening.length && "…")];
+    // The search found a document, but Read saved something else: often the site's home page.
+    text.off_topic && el("p", {class: "notice amber"}, `The saved text has only ${text.topic_words_found} of the ${text.topic_words} words from this source’s title and search preview, so it may be the site’s home page or a page that links to the real document, such as a PDF. It doesn’t count toward the source target${usesPicks() ? ", and if you picked it, Evidence doesn’t have to quote it" : ""}. To use the real document, add it with Add PDF or Markdown.`),
+    (text.short || text.off_topic) && el("blockquote", {class: "source-opening"}, text.opening, text.characters > text.opening.length && "…")];
 }
 // At the Discover gate the reviewer can trade a selected source for a reserve. Read takes the
 // saved lists as they are, and the server checks every save.
@@ -1152,18 +1164,43 @@ function evidenceForm(data, passages) {
   data.items.forEach(item => add(item));
   const gaps = linesField("evidence-gaps", "Unanswered questions & limitations", data.gaps, "One per line. These reach the report.");
   const followups = linesField("evidence-followups", "Follow-up searches", data.followup_queries, "One per line, up to 2. They run only if you choose Search again first.");
+  const released = releasedField(data);
   const highest = Math.max(0, ...data.items.map(item => Number(item.id.slice(1))));
   return {node: el("div", {class: "record-form"}, list,
     passages.length > 0 && button([icon("plus"), "Add a record"], () => {
       const id = `E${Math.max(highest, ...records.map(record => Number(record.id.slice(1)))) + 1}`;
       const record = add({id, claim: "", source_id: "", segment_id: "", excerpt: "", kind: "supported", explanation: ""}, true);
       markDirty(); record.node.querySelector("textarea").focus();
-    }, "button"), gaps.node, followups.node),
+    }, "button"), gaps.node, followups.node, released?.node),
     content: () => {
       const items = records.map(record => record.read()).filter(Boolean), unfinished = items.find(item => !item.claim.trim() || !item.excerpt.trim());
       if (unfinished) throw new Error(`${unfinished.id} needs a claim and a quote. Fill them in, or remove the record.`);
-      return json({...data, items, gaps: gaps.read(), followup_queries: followups.read()});
+      return json({...data, items, gaps: gaps.read(), followup_queries: followups.read(), ...(released ? {released_picks: released.read()} : {})});
     }};
+}
+// From schema 8 a pick with nothing usable can be set aside with a reason, so the Draft needn't
+// cite it. Read already excuses a pick whose text doesn't match its title, so it isn't listed.
+function releasedField(data) {
+  if (current.manifest.schema_version < 8) return null;
+  const saved = new Map((data.released_picks || []).map(item => [item.source_id, item]));
+  const picks = (current.summary?.sources?.sources || []).filter(source => source.reviewer_pick
+    && (saved.has(source.id) || ["read", "partial"].includes(source.status) && source.quality !== "off_topic"));
+  if (!picks.length) return null;
+  const rows = picks.map(source => {
+    const before = saved.get(source.id), id = `release-${source.id}`;
+    const reason = el("textarea", {id: `${id}-reason`, rows: 2, "aria-label": `Why nothing in ${source.title} is usable`, oninput: markDirty});
+    const box = el("input", {type: "checkbox", id, onchange: () => { reason.disabled = !box.checked; markDirty(); }});
+    box.checked = Boolean(before); reason.value = before?.reason || ""; reason.disabled = !box.checked;
+    return {source, before, box, reason, node: el("div", {}, el("label", {for: id}, box, el("span", {}, sourceName(source.id))), reason)};
+  });
+  return {node: el("fieldset", {class: "answers-field"}, el("legend", {}, "Your picks with nothing usable"),
+      el("p", {class: "field-hint"}, "Tick a pick only if none of its text bears on the question, and say why. The report then doesn’t have to cite it, and your reason is listed with its limitations. Otherwise each pick needs a quote."),
+      ...rows.map(row => row.node)),
+    read: () => rows.filter(row => row.box.checked).map(row => {
+      const reason = row.reason.value.trim();
+      if (!reason) throw new Error(`Say why nothing in ${row.source.title} is usable, or untick it.`);
+      return {source_id: row.source.id, reason, by: row.before?.reason === reason ? row.before.by : "reviewer"};
+    })};
 }
 function evidenceRecord(item, passages, isNew) {
   const id = `record-${item.id}`, value = {...item}; let removed = false;

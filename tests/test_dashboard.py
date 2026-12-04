@@ -1210,14 +1210,16 @@ def test_short_source_text_is_flagged_without_blocking_review(dashboard):
     banner = "Skip to main content. This site uses cookies."
     documents = json.loads((run / "03_read/documents.json").read_text())
     for document in documents["documents"]:
-        del document["source"]["quality"]  # Runs made before quality was measured.
+        for key in ("quality", "topic_words", "topic_words_found"):
+            del document["source"][key]  # Runs made before quality was measured.
     first, second = documents["documents"][:2]
     first["segments"] = [first["segments"][0] | {"text": banner}]
     second["segments"] = [second["segments"][0] | {"text": "Long source text. " * 100}]
     write_json(run / "03_read/documents.json", documents)
     text = dashboard.source_text(run, authored=False)
     assert text[first["source"]["id"]] == {
-        "characters": len(banner), "short": True, "opening": banner, "usable": True,
+        "characters": len(banner), "short": True, "off_topic": False, "topic_words": 0,
+        "topic_words_found": 0, "opening": banner, "usable": True,
         "selected": [first["segments"][0]["id"]], "pinned": []}
     assert not text[second["source"]["id"]]["short"]
     assert not any(item["short"] for item in dashboard.source_text(run, authored=True).values())
@@ -1235,6 +1237,24 @@ def test_thin_sources_are_shown_as_not_counted_in_newer_runs(dashboard):
     counts = dashboard.detail(run_id)["source_counts"]
     total = len(documents["documents"])
     assert (counts["usable"], counts["short"], counts["readable"]) == (0, total, total)
+
+
+def test_off_topic_sources_are_shown_as_not_matching_and_not_counted(dashboard):
+    run_id = start(dashboard)
+    while dashboard.manifest(run_id).pending_stage != "03_read":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    run = dashboard.locate(run_id)
+    documents = json.loads((run / "03_read/documents.json").read_text())
+    first = documents["documents"][0]
+    first["source"] |= {"quality": "off_topic", "topic_words": 19, "topic_words_found": 4}
+    write_json(run / "03_read/documents.json", documents)
+    text = dashboard.source_text(run, authored=True)[first["source"]["id"]]
+    assert text["off_topic"] and not text["short"] and not text["usable"]
+    assert (text["topic_words_found"], text["topic_words"]) == (4, 19)
+    assert text["opening"] == " ".join(s["text"] for s in first["segments"])[:240]
+    counts = dashboard.detail(run_id)["source_counts"]
+    total = len(documents["documents"])
+    assert (counts["usable"], counts["off_topic"], counts["readable"]) == (total - 1, 1, total)
 
 
 def test_draft_and_its_citations_are_available_at_the_draft_gate(dashboard):

@@ -103,12 +103,14 @@ class FixtureClient:
                         "explanation": "Scripted teaching interpretation; requires human review.",
                         "answers": group.get("found_for", []),
                     })
-            # A source the reviewer picked contributes its first passage if no fact used it.
+            # A source the reviewer picked contributes its first passage if no fact used it, unless
+            # Read found its text off topic.
             owner = {pid: group["source_id"] for group in groups for pid, _ in group["passages"]}
             used = {owner[item["passage_id"]] for item in items} | {
                 item["source_id"] for item in artifacts["04_evidence/previous_evidence.json"]["items"]}
             for group in groups:
-                if group["reviewer_pick"] and group["source_id"] not in used:
+                if (group["reviewer_pick"] and group["quality"] != "off_topic"
+                        and group["source_id"] not in used):
                     items.append({
                         "passage_id": group["passages"][0][0], "kind": "supported",
                         "claim": "A source the reviewer picked adds this synthetic teaching passage.",
@@ -286,7 +288,8 @@ class Recorder:
         raise error(response["error"])
 
     def model(self, stage: str, messages: list[dict], schema: type[BaseModel], validator=None,
-              max_tokens: int | None = None) -> BaseModel:
+              max_tokens: int | None = None, retry_hint: str = "") -> BaseModel:
+        """Two attempts. A rejected reply's retry names the problems, then restates retry_hint."""
         settings = self.manifest.settings
         for attempt in range(2):
             request = {
@@ -316,7 +319,8 @@ class Recorder:
                               if isinstance(exc, ValidationError) else str(exc))
                     messages = [*messages, {"role": "user", "content":
                         "The previous response failed schema validation. Return valid JSON matching "
-                        f"the requested schema. Validation errors: {json.dumps(detail, default=str)}"}]
+                        f"the requested schema. Validation errors: {json.dumps(detail, default=str)}"
+                        + (f" {retry_hint}" if retry_hint else "")}]
         raise AssertionError("unreachable")
 
     def search(self, query: str) -> dict:

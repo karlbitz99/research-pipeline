@@ -56,19 +56,29 @@ from .models import (
 )
 from .reporting import (
     answer_issues,
+    binding_picks,
     compose,
     composition_issues,
     empty_report,
     follow_up_mark,
     group_passages,
+    non_answer_issues,
     passages_for,
+    pick_issues,
     prompt_chars,
     provenance,
     report_issues,
     resolve_selections,
     selection_issues,
 )
-from .sources import canonical_url, content_type_for, extract, select_text
+from .sources import (
+    canonical_url,
+    content_type_for,
+    extract,
+    off_topic,
+    select_text,
+    topic_match,
+)
 from .storage import (
     PipelineError,
     canonical,
@@ -86,6 +96,10 @@ from .validation import CITATION, evidence_issues
 # Read sizes source text to fit the Evidence prompt, before that prompt exists. These leave room
 # for the instructions and coverage record, and for each source's heading and coverage note.
 EVIDENCE_OVERHEAD, SOURCE_OVERHEAD = 8000, 400
+# A Draft rejected for any reason is reminded of the rule a retry most often breaks while fixing
+# another: a reply told to cite a pick wrote "[E8]" into its prose.
+DRAFT_RETRY_HINT = ("Keep every text field plain prose. Put evidence IDs only in evidence_ids, "
+                    "never as [E1] or any other citation in the text.")
 
 
 class GraphState(TypedDict, total=False):
@@ -171,7 +185,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=7, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=8, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -334,10 +348,11 @@ class Runtime:
             return self.manifest.replay_budget.get(field, 0)
         return getattr(self.manifest.usage, field)
 
-    def model(self, stage: str, instructions: dict, task: str, schema, validator=None):
+    def model(self, stage: str, instructions: dict, task: str, schema, validator=None,
+              retry_hint: str = ""):
         prompt = messages(instructions, self.run, task, self.manifest.settings.limits.context_chars)
         return self.recorder.model(stage, prompt, schema, validator=validator,
-                                   max_tokens=self.reply_budget(stage))
+                                   max_tokens=self.reply_budget(stage), retry_hint=retry_hint)
 
     def research_questions(self) -> int:
         """The approved Scope's subquestions plus the follow-up questions numbered since."""
@@ -554,12 +569,20 @@ class Runtime:
                 source.selected_segments = 0
                 continue
             content_hashes[source.text_sha256] = source.id
-            source.prose_chars = prose_chars(" ".join(segment.text for segment in segments))
-            # Documents the user supplied and authored fixtures count at any length.
-            source.quality = "ok" if (
-                source.kind == "local" or self.manifest.fixture
-                or source.prose_chars >= limits.min_source_prose
-            ) else "thin"
+            full_text = " ".join(segment.text for segment in segments)
+            source.prose_chars = prose_chars(full_text)
+            source.topic_words_found, source.topic_words = (
+                topic_match(source.title, source.snippet, source.location, full_text)
+                if source.kind == "web" else (0, 0))
+            # Documents the user supplied and authored fixtures count at any length, and a
+            # fixture's synthetic search preview says nothing about its text.
+            authored = source.kind == "local" or bool(self.manifest.fixture)
+            if not authored and off_topic(source.topic_words_found, source.topic_words):
+                source.quality = "off_topic"
+            elif authored or source.prose_chars >= limits.min_source_prose:
+                source.quality = "ok"
+            else:
+                source.quality = "thin"
             unknown = set(source.pinned_segments) - {segment.id for segment in segments}
             if unknown:
                 raise PipelineError(f"{source.id} pins unknown segments: {', '.join(sorted(unknown))}.")
@@ -625,7 +648,7 @@ class Runtime:
         if coverage.decision == "find_more":
             if not self.can_find_more():
                 raise PipelineError("No source-recovery round or download/search budget remains. Add a document or review limited coverage.")
-        elif not coverage.usable_sources and not coverage.thin_sources:
+        elif not (coverage.usable_sources or coverage.thin_sources or coverage.off_topic_sources):
             raise PipelineError("No usable source text exists. Add a document or find replacements before Evidence.")
         elif not coverage.sufficient and (coverage.decision != "continue_limited" or not coverage.reason.strip()):
             raise PipelineError("Coverage is below target. Find replacements, add a document, or explicitly accept limited coverage with a reason.")
@@ -640,7 +663,7 @@ class Runtime:
             raise PipelineError("Source coverage changed. Inspect it again before recording a decision.")
         if decision == "find_more" and not self.can_find_more():
             raise PipelineError("No recovery round or download/search budget remains.")
-        readable = coverage.usable_sources + coverage.thin_sources
+        readable = coverage.usable_sources + coverage.thin_sources + coverage.off_topic_sources
         if decision == "continue_limited" and (not readable or not reason.strip()):
             raise PipelineError("At least one usable document and a reason are required to accept limited coverage.")
         data = coverage.model_dump()
@@ -661,7 +684,8 @@ class Runtime:
 
     def evidence(self, instructions: dict, state: GraphState) -> None:
         documents = read_record(self.path("03_read/documents.json"), Documents)
-        follow_ups = read_record(self.path("03_read/sources.json"), SourceInventory).follow_ups
+        inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
+        follow_ups = inventory.follow_ups
         previous = self.previous_evidence()
         problems = evidence_issues(previous, documents)
         if problems:
@@ -681,16 +705,17 @@ class Runtime:
                      "found. Prefer passages that answer them. For each selection, list in answers "
                      "the follow-up IDs the passage helps answer, or [] if it answers none. "
                      ) if open_ids else "No follow-up question is open: leave answers empty. "
-        # Each source the reviewer picked must be quoted at least once, in addition to the usual six.
+        # Each source the reviewer picked must be quoted at least once, in addition to the usual six,
+        # unless Read found its text off topic or an earlier review released it.
         quoted = {item.source_id for item in previous.items}
         offered = {passage.source_id for passage in passages.passages}
-        required = [document.source.id for document in documents.documents
-                    if document.source.reviewer_pick and document.source.id in offered
-                    and document.source.id not in quoted][:MAX_SELECTIONS]
+        required = [source.id for source in binding_picks(inventory, previous)
+                    if source.id in offered and source.id not in quoted][:MAX_SELECTIONS]
         limit = min(MAX_SELECTIONS, SELECTIONS + len(required))
         picks = (f"The reviewer picked {', '.join(required)} (reviewer_pick in passages.json): "
                  "select at least one passage from each, the one that bears most directly on the "
-                 "question. ") if required else ""
+                 "question. If none of a pick's passages bears on the question, list it in "
+                 "unusable_picks with the reason instead of quoting it. ") if required else ""
         result = self.model("04_evidence", instructions,
                             f"Interpret up to {limit if required else 'six'} NEW passages by their "
                             f"passage_id. {picks}{answering}Do not generate quotations, "
@@ -713,19 +738,20 @@ class Runtime:
                                      prefix="../")
             write_text(self.path("05_draft/draft.md"), markdown)
             return
-        # Every source the reviewer picked that has approved evidence is cited at least once.
-        required = [source.id for source in inventory.sources if source.reviewer_pick
-                    and any(item.source_id == source.id for item in evidence.items)]
-        picks = (" The reviewer picked these sources; cite at least one evidence item from each: "
+        # Every binding reviewer pick (it has approved evidence) is cited at least once.
+        required = [source.id for source in binding_picks(inventory, evidence)
+                    if any(item.source_id == source.id for item in evidence.items)]
+        picks = (" The reviewer picked these sources; put at least one evidence item from each in "
+                 "evidence_ids: "
                  + "; ".join(f"{sid} ({', '.join(i.id for i in evidence.items if i.source_id == sid)})"
                              for sid in required) + ".") if required else ""
         # A follow-up question the relay searched again for reaches the report if it was answered.
         answered = {item.id: [e.id for e in evidence.items if item.id in e.answers]
                     for item in inventory.follow_ups}
         answered = {fid: ids for fid, ids in answered.items() if ids}
-        picks += (" Follow-up questions (follow_ups.json) have approved answers; cite at least one "
-                  "evidence item for each: " + "; ".join(f"{fid} ({', '.join(ids)})"
-                                                        for fid, ids in answered.items()) + "."
+        picks += (" Follow-up questions (follow_ups.json) have approved answers; put at least one "
+                  "evidence item for each in evidence_ids: " + "; ".join(
+                      f"{fid} ({', '.join(ids)})" for fid, ids in answered.items()) + "."
                   ) if answered else ""
         result = self.model("05_draft", instructions,
                             "Compose a qualified main claim, focused supporting paragraphs, and a conclusion "
@@ -736,7 +762,8 @@ class Runtime:
                             + picks,
                             ReportComposition,
                             lambda value: composition_issues(value, evidence, required,
-                                                             list(answered)))
+                                                             list(answered)),
+                            retry_hint=DRAFT_RETRY_HINT)
         markdown, _ = provenance(compose(result, evidence), evidence, inventory, prefix="../")
         write_json(self.path("05_draft/composition.json"), result)
         write_text(self.path("05_draft/draft.md"), markdown)
@@ -757,9 +784,15 @@ class Runtime:
         if not coverage.sufficient:
             limitations.append(f"Limited source coverage explicitly accepted: {coverage.reason}")
         cited = set(CITATION.findall(draft))
+        # An off-topic pick is already named in the coverage issues above.
+        released = {item.source_id: item for item in evidence.released_picks}
+        binding = {source.id for source in binding_picks(inventory, evidence)}
         for source in inventory.sources:
             ids = {item.id for item in evidence.items if item.source_id == source.id}
-            if source.reviewer_pick and source.status in {"read", "partial"} and not ids & cited:
+            if source.reviewer_pick and source.id in released:
+                limitations.append(f"Reviewer pick {source.title} ({source.id}) was released at "
+                                   f"Evidence: {released[source.id].reason}")
+            elif source.id in binding and not ids & cited:
                 limitations.append(f"Reviewer pick {source.title} ({source.id}) is not cited in the report.")
         for item in inventory.follow_ups:
             ids = [record.id for record in evidence.items if item.id in record.answers]
@@ -816,8 +849,9 @@ class Runtime:
         elif stage == "04_evidence":
             evidence = read_record(self.path("04_evidence/evidence.json"), EvidenceSet)
             docs = read_record(self.path("03_read/documents.json"), Documents)
-            follow_ups = read_record(self.path("03_read/sources.json"), SourceInventory).follow_ups
-            problems = evidence_issues(evidence, docs) + answer_issues(evidence, follow_ups)
+            inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
+            problems = (evidence_issues(evidence, docs) + answer_issues(evidence, inventory.follow_ups)
+                        + non_answer_issues(evidence) + pick_issues(evidence, inventory))
             if problems:
                 raise PipelineError("; ".join(problems))
         elif stage == "05_draft":
@@ -1115,7 +1149,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=7, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=8, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

@@ -21,6 +21,14 @@ occurs in this stage.
 A web source counts as usable only with enough characters in full sentences. Below that its
 `quality` is `thin`: its text stays available to Evidence but does not meet the target.
 
+A web source's saved text must also bear on its own title and search preview. Python counts
+their distinctive words (`topic_words`) and how many the saved text contains
+(`topic_words_found`). With six or more to go on, a text holding fewer than a third of them is
+`off_topic`: usually the site's home page, a login wall, or a page that links to the real
+document, such as a PDF. It stays available to Evidence but does not meet the target, and a
+reviewer pick that is off topic need not be quoted. Read does not follow links out of a saved
+page. Local documents, fixtures, and scripts written without spaces are not judged.
+
 Try every selected source. Reserves only replace sources that fail, until coverage is met.
 When a source is inaccessible, try a reserve candidate within the distinct-source and
 download-attempt caps. A reviewer pick that cannot be used is named in the coverage issues. An unavailable source consumes an attempt but does not satisfy
@@ -40,7 +48,9 @@ To include an omitted segment, add its ID to that source's `pinned_segments`.
 Compare extracted text with the original source, especially PDF tables and reading order.
 Selection is a simple teaching baseline and can miss relevant passages. Check omissions.
 Coverage counts usable, nonduplicate text and distinct origins, not successful search hits.
-Quality is measured from the text on approval, so editing the label has no effect.
+Quality is measured from the text on approval, so editing the label has no effect. An
+`off_topic` source is named in the coverage issues. If the real document is a linked PDF, add
+it to a guarded copy, or paste its text into the source's saved text, keeping the segment markers.
 Counts do not establish relevance or reliable evidence. With insufficient coverage, choose
 `find_more` for one bounded recovery round, add a local document in a new derived run, or
 set `decision` to `continue_limited` with a reason. With no readable text at all, the run

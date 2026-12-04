@@ -17,15 +17,24 @@ from research_pipeline.storage import PipelineError, read_json, write_json
 
 
 def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), budget=8,
-                target=3, same_host=False, repeats=False, min_prose=0, paragraphs=None, picks=()):
+                target=3, same_host=False, repeats=False, min_prose=0, paragraphs=None, picks=(),
+                titles=None, snippets=None, picked=()):
+    """A live-mode run whose stand-in pages are served by a scripted client.
+
+    The stand-ins have no search preview, which leaves Read too few words to judge whether a
+    page bears on its title. A test that wants the check gives `titles` and `snippets` by index.
+    `picks` are reserve positions and `picked` URL endings, made reviewer picks at Discover.
+    """
     payload = read_json(workspace / "fixtures/architecture.json")
     original = payload["sources"]
     payload["sources"] = [{
         "url": f"https://{'one.example.org' if same_host else f'source{index}.org'}/doc{index}",
-        "title": f"LangGraph and ICM research source {index}",
+        "title": (titles or {}).get(index, f"LangGraph and ICM research source {index}"),
         "paragraphs": (paragraphs[index] if paragraphs else ["Identical source content."] if repeats else
                        [f"Distinct research source {index}: inspectable context, routing, and evidence."]),
     } for index in range(count)]
+    previews = {source["url"]: (snippets or {}).get(index, "")
+                for index, source in enumerate(payload["sources"])}
     payload["facts"] = []
     # These stand-in sources answer every search, follow-ups included.
     payload.pop("follow_up_sources"), payload.pop("follow_up_facts")
@@ -36,7 +45,12 @@ def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), bu
 
     class Client:
         model = fixture.model
-        search = fixture.search
+
+        def search(self, request):
+            result = fixture.search(request)
+            for item in result["organic_results"]:
+                item["snippet"] = previews[item["link"]]
+            return result
 
         def fetch(self, request):
             index = urls.index(request["url"])
@@ -60,6 +74,8 @@ def guarded_run(workspace, monkeypatch, *, count=6, blocked=(), temporary=(), bu
     runtime.execute(resume=True)
     if picks:
         pick(runtime, *picks)
+    if picked:
+        pick_urls(runtime, *picked)
     runtime.execute(resume=True)
     return runtime, events, original
 
@@ -69,6 +85,18 @@ def pick(runtime, *positions):
     path = runtime.run / "02_discover/sources.json"
     inventory = read_json(path)
     chosen = [inventory["candidates"][index] | {"reviewer_pick": True} for index in positions]
+    ids = {source["id"] for source in chosen}
+    inventory["candidates"] = [s for s in inventory["candidates"] if s["id"] not in ids]
+    inventory["sources"] = chosen + inventory["sources"]
+    write_json(path, inventory)
+
+
+def pick_urls(runtime, *endings):
+    """Make the reserves whose URLs end this way reviewer picks, wherever ranking put them."""
+    path = runtime.run / "02_discover/sources.json"
+    inventory = read_json(path)
+    chosen = [source | {"reviewer_pick": True} for source in inventory["candidates"]
+              if source["location"].endswith(endings)]
     ids = {source["id"] for source in chosen}
     inventory["candidates"] = [s for s in inventory["candidates"] if s["id"] not in ids]
     inventory["sources"] = chosen + inventory["sources"]
@@ -493,3 +521,210 @@ def test_a_pick_that_cannot_be_downloaded_is_reported(workspace, monkeypatch):
     assert coverage["sufficient"]
     assert any(issue.startswith("Reviewer pick LangGraph and ICM research source 3")
                for issue in coverage["issues"])
+
+
+# A reading room's home page, saved in place of the document a search found. Synthetic.
+READING_ROOM = [
+    "Welcome to the Electronic Reading Room of a national records office. This collection marks "
+    "the fiftieth anniversary of a presidential trip abroad, with three city guides, an atlas, "
+    "and four leadership profiles prepared for the visit. Each guide gave a brief history of "
+    "its city, contemporary maps and photographs, and the points of interest along the tour.",
+    "The daily bulletin series began in the spring after the war and continued for five years. "
+    "A survey group later recommended a longer format with more analysis, and the new version "
+    "carried more graphics as printing technology improved over the following decades.",
+    "Aerial collection platforms have played a critical role since the earliest days of flight. "
+    "An innovative program in the sixties tested a long-range vehicle modeled on the flight of "
+    "birds, and while it never became operational, the concept proved invaluable later on.",
+    "Another collection includes a broad sampling of articles from a principal current analysis "
+    "series, covering the months when popular opposition erupted across a whole region. Some of "
+    "the material is marked as not reviewed, because it was unrelated to the events described.",
+    "Visitors can browse the most requested records, read the frequently asked questions, or "
+    "submit a request online. New releases are announced on this page every month, together with "
+    "a short description of each collection and the number of pages it contains.",
+]
+MORTALITY = {"title": "Notes on some causes of rising mortality in the USSR",
+             "snippet": "Compiled from census data. Soviet medical statistics do not include births "
+                        "earlier than 28 weeks following conception, less than 1 kilogram in weight ..."}
+
+
+def wrapper_run(workspace, monkeypatch, **options):
+    """doc3's page is a site's home page; the search found a report on mortality."""
+    pages = {3: READING_ROOM}
+    return guarded_run(workspace, monkeypatch, min_prose=1200, titles={3: MORTALITY["title"]},
+                       snippets={3: MORTALITY["snippet"]},
+                       paragraphs=[pages.get(n, prose(n)) for n in range(6)], **options)
+
+
+def recorded_tasks(runtime, stage):
+    return [json.dumps(read_json(path)["request"]["messages"])
+            for path in (runtime.run / "recordings").glob("*.json")
+            if read_json(path)["request"].get("stage") == stage]
+
+
+def test_saved_text_that_does_not_match_its_title_is_off_topic(workspace, monkeypatch):
+    from research_pipeline.sources import off_topic, topic_match
+
+    home = " ".join(READING_ROOM)
+    found, total = topic_match(MORTALITY["title"], MORTALITY["snippet"],
+                               "https://records.example.gov/document/1", home)
+    assert total >= 6 and off_topic(found, total)
+    report = ("Notes on some causes of rising mortality in the USSR. Compiled from census data, "
+              "Soviet medical statistics did not include births earlier than 28 weeks following "
+              "conception or less than a kilogram in weight.")
+    assert not off_topic(*topic_match(MORTALITY["title"], MORTALITY["snippet"],
+                                      "https://records.example.gov/document/1", report))
+    # Endings fold: "causes" finds "cause" and "mortalities" finds "mortality".
+    assert topic_match("Causes of rising mortalities", "", "https://a.org/x",
+                       "One cause of the mortality rise.") == (2, 3)
+    # Words of the site's own name are on every page of it, so they say nothing.
+    assert topic_match("Smithsonian annual report", "", "https://www.smithsonian.org/r",
+                       "Smithsonian") == (0, 2)
+    # Too few words to go on, and scripts written without spaces, are not judged.
+    assert not off_topic(*topic_match("The GULAG", "", "https://a.org/x", home))
+    assert topic_match("日本の戦後経済の歴史について", "戦後の日本経済", "https://a.jp/x", home) == (0, 0)
+
+
+def test_an_off_topic_pick_is_shown_at_read_and_evidence_need_not_quote_it(workspace, monkeypatch):
+    runtime, calls, _ = wrapper_run(workspace, monkeypatch, picked=("/doc3",))
+    assert calls == [3, 0, 1, 2]
+    path = runtime.run / "03_read/sources.json"
+    wrapper = read_json(path)["sources"][0]
+    assert wrapper["location"].endswith("/doc3") and wrapper["reviewer_pick"]
+    assert wrapper["status"] == "read" and wrapper["prose_chars"] >= 1200
+    assert wrapper["quality"] == "off_topic"
+    assert wrapper["topic_words_found"] * 3 < wrapper["topic_words"]
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert (coverage["usable_sources"], coverage["off_topic_sources"], coverage["sufficient"]) == (3, 1, True)
+    [issue] = [issue for issue in coverage["issues"] if MORTALITY["title"] in issue]
+    assert issue.startswith(f"Reviewer pick {MORTALITY['title']} ({wrapper['id']}) has saved text")
+    assert "Evidence need not quote it" in issue
+    # The label is measured on approval, so editing it changes nothing.
+    data = read_json(path)
+    data["sources"][0]["quality"] = "ok"
+    write_json(path, data)
+    runtime.validate("03_read")
+    assert read_json(path)["sources"][0]["quality"] == "off_topic"
+
+    runtime.execute(resume=True)
+    [group] = [group for group in read_json(runtime.run / "04_evidence/passages.json")["sources"]
+               if group["source_id"] == wrapper["id"]]
+    assert group["reviewer_pick"] and group["quality"] == "off_topic"
+    assert not any(f"The reviewer picked {wrapper['id']}" in task
+                   for task in recorded_tasks(runtime, "04_evidence"))
+    evidence = read_json(runtime.run / "04_evidence/evidence.json")
+    assert wrapper["id"] not in {item["source_id"] for item in evidence["items"]}
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    assert not any(wrapper["id"] in task for task in recorded_tasks(runtime, "05_draft"))
+    limitations = read_json(runtime.run / "06_verify/audit.json")["limitations"]
+    assert issue in limitations and not any("is not cited" in line for line in limitations)
+    report = (runtime.run / "report.md").read_text()
+    assert (replay(workspace, runtime.run).run / "report.md").read_text() == report
+
+
+def test_off_topic_text_alone_can_go_on_only_as_limited_coverage(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, count=1, target=1, min_prose=1200,
+                                titles={0: MORTALITY["title"]}, snippets={0: MORTALITY["snippet"]},
+                                paragraphs=[READING_ROOM])
+    coverage = read_json(runtime.run / "03_read/coverage.json")
+    assert (coverage["usable_sources"], coverage["off_topic_sources"]) == (0, 1)
+    with pytest.raises(PipelineError, match="Coverage is below target"):
+        runtime.execute(resume=True)
+    runtime.review_coverage("continue_limited", "The reviewer will judge this page at Evidence.")
+    runtime.execute(resume=True)
+    assert runtime.manifest.pending_stage == "04_evidence"
+
+
+def releasing_model(client, pick_id, first=None):
+    """Evidence quotes another source and lists the pick in unusable_picks.
+
+    `first` replaces the first Evidence reply, so a test can see what a retry is told.
+    """
+    from research_pipeline.context import artifacts_from_messages
+    tasks = []
+
+    def model(request):
+        if request["stage"] != "04_evidence":
+            return type(client).model(request)
+        tasks.append(request["messages"])
+        groups = artifacts_from_messages(request["messages"])["04_evidence/passages.json"]["sources"]
+        other = next(group for group in groups if not group["reviewer_pick"])
+        reply = {"new_items": [{"passage_id": other["passages"][0][0], "kind": "supported",
+                                "claim": "Inspectable context helps a reviewer.", "explanation": "",
+                                "answers": []}],
+                 "gaps": [], "followup_queries": [],
+                 "unusable_picks": [{"source_id": pick_id, "reason": "Its saved text is only links."}]}
+        if first and len(tasks) == 1:
+            reply = first(groups)
+        return {"content": json.dumps(reply), "usage": {}, "model": "stub"}
+    client.model = model
+    return tasks
+
+
+def test_evidence_can_release_a_pick_with_nothing_usable_and_the_draft_need_not_cite_it(
+        workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, picks=(0,))
+    pick_id = read_json(runtime.run / "03_read/sources.json")["sources"][0]["id"]
+    releasing_model(runtime.recorder.client, pick_id)
+    runtime.execute(resume=True)
+    evidence = read_json(runtime.run / "04_evidence/evidence.json")
+    assert evidence["released_picks"] == [
+        {"source_id": pick_id, "reason": "Its saved text is only links.", "by": "model"}]
+    assert pick_id not in {item["source_id"] for item in evidence["items"]}
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    assert not any("The reviewer picked these sources" in task
+                   for task in recorded_tasks(runtime, "05_draft"))
+    limitations = read_json(runtime.run / "06_verify/audit.json")["limitations"]
+    assert any(line.endswith(f"({pick_id}) was released at Evidence: Its saved text is only links.")
+               for line in limitations)
+    report = (runtime.run / "report.md").read_text()
+    assert (replay(workspace, runtime.run).run / "report.md").read_text() == report
+
+
+def test_a_non_answer_is_asked_again_and_a_pick_with_nothing_usable_is_released(workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, picks=(0,))
+    pick_id = read_json(runtime.run / "03_read/sources.json")["sources"][0]["id"]
+
+    def non_answer(groups):
+        pick = next(group for group in groups if group["source_id"] == pick_id)
+        return {"new_items": [{"passage_id": pick["passages"][0][0], "kind": "inference",
+                               "claim": "No relevant information on the question was found in "
+                                        "this collection.", "explanation": "", "answers": []}],
+                "gaps": [], "followup_queries": []}
+
+    tasks = releasing_model(runtime.recorder.client, pick_id, first=non_answer)
+    runtime.execute(resume=True)
+    assert len(tasks) == 2
+    assert "says the passage has nothing relevant. That is a gap, not evidence" in tasks[1][-1]["content"]
+    evidence = read_json(runtime.run / "04_evidence/evidence.json")
+    assert [item["source_id"] for item in evidence["released_picks"]] == [pick_id]
+
+
+def test_approving_evidence_needs_each_pick_quoted_or_released_and_no_non_answers(
+        workspace, monkeypatch):
+    runtime, _, _ = guarded_run(workspace, monkeypatch, picks=(0,))
+    runtime.execute(resume=True)
+    path = runtime.run / "04_evidence/evidence.json"
+    approved = read_json(path)
+    pick_id = read_json(runtime.run / "03_read/sources.json")["sources"][0]["id"]
+    [quote] = [item for item in approved["items"] if item["source_id"] == pick_id]
+
+    def check(**changes):
+        write_json(path, approved | changes)
+        runtime.validate("04_evidence")
+
+    check()
+    with pytest.raises(PipelineError, match=rf"\({pick_id}\) has no quote. Add one, or release it"):
+        check(items=[])
+    check(items=[], released_picks=[{"source_id": pick_id, "reason": "Only site links."}])
+    with pytest.raises(PipelineError, match="Give the reason"):
+        check(items=[], released_picks=[{"source_id": pick_id, "reason": " "}])
+    other = read_json(runtime.run / "03_read/sources.json")["sources"][1]["id"]
+    with pytest.raises(PipelineError, match=f"names {other}, which is not a reviewer pick"):
+        check(released_picks=[{"source_id": other, "reason": "Not useful."}])
+    with pytest.raises(PipelineError, match="says nothing relevant was found"):
+        check(items=[quote | {"claim": "The passage does not address the question."}])
+    check()
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"

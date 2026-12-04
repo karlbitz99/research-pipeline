@@ -10,6 +10,7 @@ from research_pipeline.compat import (
     V4_HASH,
     V5_HASH,
     V6_HASH,
+    V7_HASH,
     freeze_legacy_contracts,
     legacy_module,
 )
@@ -28,11 +29,15 @@ from research_pipeline.models import (
     SourceInventory,
 )
 from research_pipeline.reporting import (
+    NON_ANSWER,
     answer_issues,
+    binding_picks,
     composition_issues,
     passages_for,
+    pick_issues,
     provenance,
     report_issues,
+    resolve_selections,
     selection_issues,
 )
 from research_pipeline.storage import PipelineError, read_json, read_record, write_json
@@ -43,7 +48,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 7 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 8 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -226,7 +231,8 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
 
 
 @pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH),
-                                                       ("v5", 5, V5_HASH), ("v6", 6, V6_HASH)])
+                                                       ("v5", 5, V5_HASH), ("v6", 6, V6_HASH),
+                                                       ("v7", 7, V7_HASH)])
 def test_saved_runtime_is_pinned_across_resume_rerun_and_replay(workspace, version, schema, expected):
     import importlib
     old = legacy_module(version)
@@ -274,7 +280,8 @@ def test_evidence_and_draft_must_use_every_reviewer_pick():
 
     assert selection_issues(chosen("P1", "P2"), passages, ["Sa"], 7) == []
     assert selection_issues(chosen("P1", "P2"), passages, ["Sb"], 7) == [
-        "The reviewer picked these sources; select at least one passage from each: Sb"]
+        "The reviewer picked these sources; select at least one passage from each: Sb. If none of "
+        "a pick's passages bears on the question, list it in unusable_picks with the reason instead."]
     assert selection_issues(chosen("P1", "P2", "P3"), passages, ["Sb"], 2) == [
         "Select at most 2 passages."]
     evidence = EvidenceSet(gaps=[], items=[
@@ -317,6 +324,100 @@ def test_follow_up_answers_are_checked_and_the_draft_must_cite_them():
         "Follow-up question F1 has approved answers; cite at least one of E2."]
     composition.conclusion.evidence_ids = ["E1", "E2"]
     assert composition_issues(composition, evidence, follow_ups=["F1"]) == []
+
+
+@pytest.mark.parametrize("claim", [
+    "No relevant information on Gulag mortality or labor conditions found in CIA document collection.",
+    "Nothing directly relevant to the question appears here.",
+    "The passage does not address mortality among office workers.",
+    "This source doesn't mention age or weight.",
+    "The page is not relevant to the question.",
+])
+def test_a_claim_that_the_passage_has_nothing_relevant_is_a_non_answer(claim):
+    assert NON_ANSWER.search(claim)
+
+
+@pytest.mark.parametrize("claim", [
+    "Soviet medical statistics did not include births earlier than 28 weeks.",
+    "Prisoners received no medical care in the northern camps.",
+    "No records of the transfers survived the war.",
+    "Prior office work was not relevant to survival in the camps.",
+    "The 1953 decree does not mention political prisoners.",
+])
+def test_a_finding_that_something_is_absent_is_still_evidence(claim):
+    assert not NON_ANSWER.search(claim)
+
+
+def test_evidence_may_list_a_named_pick_as_unusable_with_a_reason():
+    passages = Passages(passages=[
+        Passage(id=f"P{n}", source_id=source, segment_id="p1-b1", start=0, end=4, text="text")
+        for n, source in enumerate(["Sa", "Sb"], 1)])
+
+    def reply(ids, unusable):
+        return EvidenceSelections.model_validate({"new_items": [
+            {"passage_id": pid, "claim": "A claim.", "kind": "supported", "explanation": ""}
+            for pid in ids], "gaps": [], "followup_queries": [],
+            "unusable_picks": [{"source_id": sid, "reason": why} for sid, why in unusable]})
+
+    assert selection_issues(reply(["P1"], [("Sb", "Only links.")]), passages, ["Sb"], 7) == []
+    assert selection_issues(reply(["P1"], [("Sa", "Only links.")]), passages, ["Sb"], 7) == [
+        "List in unusable_picks only the reviewer picks the task names, not: Sa",
+        "The reviewer picked these sources; select at least one passage from each: Sb. If none of "
+        "a pick's passages bears on the question, list it in unusable_picks with the reason instead."]
+    assert selection_issues(reply(["P2"], [("Sb", "Only links.")]), passages, ["Sb"], 7) == [
+        "Quote a reviewer pick or list it in unusable_picks, not both: Sb"]
+    assert selection_issues(reply(["P1"], [("Sb", "  ")]), passages, ["Sb"], 7) == [
+        "Give the reason for each source in unusable_picks."]
+    previous = EvidenceSet(items=[], gaps=[], released_picks=[{"source_id": "Sc", "reason": "Old."}])
+    evidence = resolve_selections(reply(["P1"], [("Sb", " Only links. ")]), passages, previous)
+    assert [item.model_dump() for item in evidence.released_picks] == [
+        {"source_id": "Sc", "reason": "Old.", "by": "reviewer"},
+        {"source_id": "Sb", "reason": "Only links.", "by": "model"}]
+
+
+def test_a_pick_binds_unless_read_found_it_off_topic_or_a_review_released_it():
+    def source(letter, **fields):
+        return Source(**{"id": "S" + letter * 12, "title": letter, "kind": "web", "status": "read",
+                         "location": f"https://{letter}.org/", "reviewer_pick": True} | fields)
+
+    inventory = SourceInventory(queries=[], sources=[
+        source("a"), source("b", quality="off_topic"), source("c", status="unavailable"),
+        source("d", quality="thin"), source("e", reviewer_pick=False)])
+    evidence = EvidenceSet(gaps=[], items=[EvidenceItem(
+        id="E1", claim="A claim.", source_id="S" + "a" * 12, segment_id="p1-b1", excerpt="x")])
+    assert [s.title for s in binding_picks(inventory)] == ["a", "d"]
+    assert pick_issues(evidence, inventory) == [
+        f"Reviewer pick d (S{'d' * 12}) has no quote. Add one, or release it in released_picks "
+        "with the reason it has nothing usable."]
+    evidence = EvidenceSet.model_validate(evidence.model_dump() | {
+        "released_picks": [{"source_id": "S" + "d" * 12, "reason": "A cookie notice."}]})
+    assert [s.title for s in binding_picks(inventory, evidence)] == ["a"]
+    assert pick_issues(evidence, inventory) == []
+
+
+def test_a_draft_retry_restates_that_citations_go_only_in_evidence_ids(new_run, monkeypatch):
+    from research_pipeline.adapters import FixtureClient
+    from research_pipeline.engine import DRAFT_RETRY_HINT
+
+    original, retries = FixtureClient.model, []
+
+    def cites_in_prose_once(client, request):
+        result = original(client, request)
+        if request["stage"] == "05_draft" and request["attempt"] == 0:
+            composition = json.loads(result["content"])
+            composition["main_claim"]["text"] += " [E1]"
+            result = result | {"content": json.dumps(composition)}
+        elif request["stage"] == "05_draft":
+            retries.append(request["messages"][-1]["content"])
+        return result
+
+    monkeypatch.setattr(FixtureClient, "model", cites_in_prose_once)
+    runtime = new_run()
+    runtime.execute(auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    [retry] = retries
+    assert "Return plain prose; put citations only in evidence_ids." in retry
+    assert retry.endswith(DRAFT_RETRY_HINT) and "only in evidence_ids" in DRAFT_RETRY_HINT
 
 
 def test_the_report_traces_each_follow_up_or_says_it_is_still_open():
