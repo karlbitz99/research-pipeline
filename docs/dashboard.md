@@ -71,6 +71,9 @@ uv run --env-file .env --no-editable python dashboard/server.py
 Open **http://127.0.0.1:8765**. Keep the terminal running. Stop with **Ctrl+C**.
 If port 8765 is occupied, add `--port 8766` and open the printed address instead.
 The server binds only `127.0.0.1`; it is intended for one user on this computer.
+To use it from your iPhone over your own private Tailscale network, add `--allow-host`.
+See [Use Research Relay from your iPhone](operations.md#use-research-relay-from-your-iphone)
+for setup, and read its security note first.
 
 The dashboard reads the same `HF_TOKEN`, `SERPAPI_API_KEY`, `HF_MODEL_ID`, and `HF_PROVIDER`
 variables as the CLI. The browser sees only key-presence booleans and the model profile.
@@ -386,6 +389,8 @@ came from does not affect it. Its **Copied from** line keeps the old run ID.
 ## Local access and recovery
 
 The HTTP API checks Host, Origin for mutations, and a random in-memory session token.
+Host must be the local address, or a name you allowed with `--allow-host` (an exact name
+reached over HTTPS, such as through `tailscale serve`).
 It provides no permissive CORS access. Artifact endpoints allow only selected text/JSON
 files inside the chosen run; traversal and symlink escapes are rejected. Credentials,
 SQLite files, environment snapshots, and unrelated workspace files are not served.

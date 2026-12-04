@@ -1,0 +1,13 @@
+{
+  "name": "Research Relay",
+  "short_name": "Relay",
+  "description": "Take a question to the finish line, one evidence-backed handoff at a time.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#202b26",
+  "theme_color": "#202b26",
+  "icons": [
+    {"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}

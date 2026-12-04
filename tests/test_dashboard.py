@@ -1,6 +1,8 @@
 """Dashboard acceptance tests exercise the real graph without external services."""
 
+import argparse
 import base64
+import contextlib
 import http.client
 import importlib.util
 import json
@@ -884,6 +886,122 @@ def test_loopback_http_requires_session_and_same_origin(dashboard):
         httpd.shutdown()
         httpd.server_close()
         thread.join(5)
+
+
+TAILNET_NAME = "mac.example-tailnet.ts.net"
+
+
+@contextlib.contextmanager
+def http_dashboard(app, allowed_hosts=()):
+    httpd = server.DashboardServer(("127.0.0.1", 0), app, allowed_hosts)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+
+    def request(method, path, body=None, **headers):
+        client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        client.request(method, path, body=json.dumps(body) if body is not None else None,
+                       headers=headers)
+        response = client.getresponse()
+        result = response.status, dict(response.getheaders()), response.read()
+        client.close()
+        return result
+
+    try:
+        yield request, port
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(5)
+
+
+def test_allowed_host_serves_the_dashboard_and_same_origin_changes_over_https(dashboard):
+    with http_dashboard(dashboard, [TAILNET_NAME]) as (request, port):
+        auth = {"X-Dashboard-Token": dashboard.token}
+        status, _, body = request("GET", "/", Host=TAILNET_NAME)
+        assert status == 200 and dashboard.token.encode() in body
+        assert request("GET", "/api/state", Host=TAILNET_NAME, **auth)[0] == 200
+        same_origin = {"Origin": f"https://{TAILNET_NAME}"}
+        assert request("GET", "/api/state", Host=TAILNET_NAME, **same_origin, **auth)[0] == 200
+        assert request("GET", "/api/state", **auth)[0] == 200  # Loopback still works.
+        status, headers, body = request("GET", "/manifest.webmanifest", Host=TAILNET_NAME)
+        assert status == 200 and headers["Content-Type"].startswith("application/manifest+json")
+        manifest = json.loads(body)
+        assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+        for icon in manifest["icons"]:
+            status, headers, image = request("GET", icon["src"], Host=TAILNET_NAME)
+            assert status == 200 and headers["Content-Type"] == "image/png"
+            assert image.startswith(b"\x89PNG\r\n\x1a\n")
+        post = {**auth, **same_origin, "Content-Type": "application/json"}
+        payload = {"mode": "demo", "request_id": "allowed-host-demo"}
+        status, _, body = request("POST", "/api/runs", payload, Host=TAILNET_NAME, **post)
+        assert status == 202
+        assert wait_job(dashboard, json.loads(body)["job"])["status"] == "finished"
+
+
+@pytest.mark.parametrize("host, origin", [
+    ("attacker.example", None),
+    ("other.example-tailnet.ts.net", None),
+    (f"evil.{TAILNET_NAME}", None),  # No wildcards: a subdomain is a different host.
+    (f"{TAILNET_NAME}:8443", None),
+    (f"{TAILNET_NAME}.attacker.example", None),
+    (TAILNET_NAME, f"http://{TAILNET_NAME}"),  # Only the HTTPS origin is allowed.
+    (TAILNET_NAME, "https://attacker.example"),
+    (TAILNET_NAME, f"https://{TAILNET_NAME}.attacker.example"),
+    (TAILNET_NAME, "null"),
+])
+def test_allowed_host_still_refuses_other_hosts_and_origins(dashboard, host, origin):
+    with http_dashboard(dashboard, [TAILNET_NAME]) as (request, _):
+        headers = {"Host": host, "X-Dashboard-Token": dashboard.token}
+        if origin:
+            headers["Origin"] = origin
+        assert request("GET", "/api/state", **headers)[0] == 403
+        assert request("GET", "/", **headers)[0] == 403
+
+
+def test_allowed_host_refuses_changes_from_any_other_origin(dashboard):
+    with http_dashboard(dashboard, [TAILNET_NAME]) as (request, port):
+        post = {"X-Dashboard-Token": dashboard.token, "Content-Type": "application/json"}
+        payload = {"mode": "demo", "request_id": "cross-origin-demo"}
+        loopback, tailnet = f"127.0.0.1:{port}", TAILNET_NAME
+        for host, origin in [
+            (tailnet, None),  # A browser always sends Origin on a same-origin POST.
+            (tailnet, f"http://{loopback}"),  # Allowed origins, but not this host's.
+            (tailnet, f"http://localhost:{port}"),
+            (loopback, f"https://{tailnet}"),
+            (tailnet, "https://attacker.example"),
+        ]:
+            headers = {**post, "Host": host, **({"Origin": origin} if origin else {})}
+            assert request("POST", "/api/runs", payload, **headers)[0] == 403, (host, origin)
+        assert dashboard.state()["runs"] == []
+
+
+def test_default_dashboard_refuses_a_tailnet_name(dashboard):
+    with http_dashboard(dashboard) as (request, port):
+        auth = {"X-Dashboard-Token": dashboard.token}
+        assert request("GET", "/", Host=TAILNET_NAME)[0] == 403
+        assert request("GET", "/api/state", Host=TAILNET_NAME, **auth)[0] == 403
+        assert request("GET", "/api/state", Origin=f"https://{TAILNET_NAME}", **auth)[0] == 403
+        assert request("GET", "/api/state", Origin=f"https://127.0.0.1:{port}", **auth)[0] == 403
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("Mac.Example-Tailnet.TS.net", "mac.example-tailnet.ts.net"),
+    (" mac.example-tailnet.ts.net ", "mac.example-tailnet.ts.net"),
+    ("mac.example-tailnet.ts.net:8443", "mac.example-tailnet.ts.net:8443"),
+])
+def test_allow_host_accepts_one_exact_name(value, expected):
+    assert server.allowed_host(value) == expected
+
+
+@pytest.mark.parametrize("value", [
+    "", "*", "*.ts.net", "https://mac.ts.net", "mac.ts.net/", "mac.ts.net:443", "mac.ts.net:0",
+    "mac.ts.net:70000", "user@mac.ts.net", "mac..ts.net", "-mac.ts.net", "mac.ts.net.",
+    "mac.ts.net, other.ts.net", "mac_ts.net",
+])
+def test_allow_host_refuses_patterns_and_urls(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        server.allowed_host(value)
 
 
 def test_bad_draft_is_rejected_before_resuming_and_remains_editable(dashboard):

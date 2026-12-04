@@ -60,6 +60,18 @@ from research_pipeline.validation import CITATION, citation_issues, evidence_iss
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = Path(__file__).resolve().parent / "static"
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/relay.js": ("relay.js", "text/javascript; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+    "/icon.png": ("icon.png", "image/png"),
+}
+# One exact name for --allow-host, as a browser sends it in the Host header: a DNS name with
+# an optional port. Wildcards, schemes, paths, and user info cannot match.
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+ALLOWED_HOST = re.compile(rf"(?P<name>{LABEL}(?:\.{LABEL})*)(?::(?P<port>[1-9][0-9]{{0,4}}))?")
 META = [
     ("Scope", "Define the question", "Turn your question into a plan: smaller questions and what to search for.", "Model"),
     ("Discover", "Find relevant sources", "Search the web, drop duplicates, and choose the sources to read.", "Search + code"),
@@ -1267,8 +1279,11 @@ class Dashboard:
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, dashboard: Dashboard):
+    def __init__(self, address, dashboard: Dashboard, allowed_hosts=()):
         self.dashboard = dashboard
+        # Extra Host names reached through a local HTTPS proxy such as `tailscale serve`.
+        # The socket stays on loopback either way.
+        self.allowed_hosts = frozenset(allowed_hosts)
         super().__init__(address, Handler)
 
 
@@ -1298,13 +1313,18 @@ class Handler(BaseHTTPRequestHandler):
     def guard(self, *, api=False, mutation=False):
         port = self.server.server_address[1]
         host = self.headers.get("Host", "")
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        if host not in allowed:
-            raise RequestError("This dashboard only accepts local hostnames.", 403)
+        # Each accepted Origin, mapped to the one Host it is same-origin with. Loopback is plain
+        # HTTP; a host allowed with --allow-host is only reached over HTTPS.
+        origins = {f"http://127.0.0.1:{port}": f"127.0.0.1:{port}",
+                   f"http://localhost:{port}": f"localhost:{port}"}
+        origins.update({f"https://{name}": name for name in self.server.allowed_hosts})
+        if host not in origins.values():
+            raise RequestError("This dashboard only accepts its local address or a host allowed "
+                               "with --allow-host.", 403)
         origin = self.headers.get("Origin")
-        if origin and origin not in {f"http://{name}" for name in allowed}:
+        if origin and origin not in origins:
             raise RequestError("Cross-origin access is not allowed.", 403)
-        if mutation and origin != f"http://{host}":
+        if mutation and origins.get(origin) != host:
             raise RequestError("A same-origin browser request is required.", 403)
         if api and not hmac.compare_digest(self.headers.get("X-Dashboard-Token", ""), self.server.dashboard.token):
             raise RequestError("Reload the dashboard to refresh its local session.", 403)
@@ -1314,16 +1334,12 @@ class Handler(BaseHTTPRequestHandler):
             self.guard()
             parsed = urlsplit(self.path)
             path = unquote(parsed.path)
-            if path in {"/", "/app.js", "/relay.js", "/styles.css"}:
-                filename = {"/": "index.html", "/app.js": "app.js", "/relay.js": "relay.js",
-                            "/styles.css": "styles.css"}[path]
-                body = (STATIC / filename).read_text()
+            if path in STATIC_FILES:
+                filename, content_type = STATIC_FILES[path]
+                body = (STATIC / filename).read_bytes()
                 if path == "/":
-                    body = body.replace("__DASHBOARD_TOKEN__", self.server.dashboard.token)
-                content_type = "text/html" if path == "/" else (
-                    "text/css" if path == "/styles.css" else "text/javascript"
-                )
-                return self.send_bytes(200, body.encode(), content_type + "; charset=utf-8")
+                    body = body.replace(b"__DASHBOARD_TOKEN__", self.server.dashboard.token.encode())
+                return self.send_bytes(200, body, content_type)
             self.guard(api=True)
             app = self.server.dashboard
             if path == "/api/state":
@@ -1383,10 +1399,27 @@ class Handler(BaseHTTPRequestHandler):
         self.json(500, {"error": "The local dashboard could not complete this request."})
 
 
+def allowed_host(value: str) -> str:
+    """Parse one --allow-host value: an exact hostname, with a port only if not 443."""
+    name = value.strip().lower()
+    match = ALLOWED_HOST.fullmatch(name)
+    if not match or len(match["name"]) > 253 or (match["port"] and int(match["port"]) > 65535):
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a hostname. Give one exact name, such as mac.example.ts.net, "
+            "with no scheme, path, or wildcard.")
+    if match["port"] == "443":
+        raise argparse.ArgumentTypeError("Leave out :443; browsers do not send the default HTTPS port.")
+    return name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--workspace", type=Path, default=ROOT)
+    parser.add_argument(
+        "--allow-host", action="append", default=[], type=allowed_host, metavar="NAME",
+        help="Also accept requests for https://NAME, such as the name `tailscale serve` gives this "
+             "Mac. The server still listens only on 127.0.0.1. Repeat for more names.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("Use a port from 1 to 65535.")
@@ -1395,11 +1428,14 @@ def main():
         parser.error("The workspace needs IDENTITY.md and the pipeline stage contracts.")
     app = Dashboard(root)
     try:
-        server = DashboardServer(("127.0.0.1", args.port), app)
+        server = DashboardServer(("127.0.0.1", args.port), app, args.allow_host)
     except OSError as exc:
         app.close()
         parser.error(f"Could not start the local server on port {args.port}: {exc}")
     print(f"Research Relay: http://127.0.0.1:{args.port}", flush=True)
+    for name in sorted(set(args.allow_host)):
+        print(f"Also accepting https://{name} through a local HTTPS proxy. "
+              "Anyone who can reach that address can start paid research.", flush=True)
     print("Keys stay on the local server. Live research sends requests to the configured services.", flush=True)
     try:
         server.serve_forever(poll_interval=0.2)
