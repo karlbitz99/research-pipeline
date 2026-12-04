@@ -3,7 +3,7 @@ name = "icm-research-pipeline"
 version = "0.1.0"
 description = "A learning-first, inspectable research workflow using LangGraph and ICM."
 readme = "README.md"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11,<3.14"
 dependencies = [
   "langgraph>=1.0,<2",
   "langgraph-checkpoint-sqlite>=3.0.1,<4",
