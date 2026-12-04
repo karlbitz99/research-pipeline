@@ -125,7 +125,8 @@ Existing runs retain their saved settings.
 8. Select **Replay saved responses**. A separate run reproduces the saved report without
    live services. To demonstrate revision history, select a completed stage and **Rerun**
    it. A dialog explains dependent-output invalidation and lets you review the model-call
-   cap, search cap, and output-token allowance. Choose **Start stage rerun** to execute.
+   cap, search cap, output tokens per reply, and, on schema-7 runs, the output-token
+   ceiling. Choose **Start stage rerun** to execute.
    Earlier revisions remain under `history/`. Request counts are cumulative across reruns.
    Previous settings are archived before a limit change; the new execution generation
    preserves replay of the active run without changing upstream approvals.
@@ -150,8 +151,16 @@ unless those services are appropriate for it. See [live setup](live-setup.md).
 
 New runs target **3 usable sources**, with caps of **10 candidates**, **8 distinct processed
 sources**, **8 download attempts**, **5 searches**, **8 model requests**, and **4,000 output
-tokens per model response**. Expand **Request limits & usage** to adjust them. The live CLI
-uses the same source policy and reply allowance but defaults to 16 model requests. The
+tokens per model reply**. Expand **Request limits & usage** to adjust them. The live CLI
+uses the same source policy and reply allowance but defaults to 16 model requests.
+
+**Output tokens per reply** covers three research questions: the approved Scope's subquestions
+plus any follow-up questions F1, F2…. Evidence and Draft get a third more for each question
+beyond three, up to **Output token ceiling** (8,000 by default, at most 16,000); five questions
+give 6,667. Scope and Verify keep the set budget. Set the ceiling equal to the per-reply
+budget to turn growth off. The scoreboard's **Reply budget** line shows what Evidence and
+Draft get now, and **Run details** spells out the rule. Runs made before schema 7 show one
+budget for every stage, because their saved runtime sends one. The
 low-level `Settings` and offline demo retain a 2,000-token default. Existing runs retain
 saved settings. Fixture demos cap their target at two authored sources and explicitly do
 not evaluate real origin diversity or research quality.
@@ -195,6 +204,12 @@ calls while a reply is cut off at its output-token allowance. In that case, the 
 diagnoses incomplete JSON from the saved response and reported token usage. It suggests
 **Adjust limits & rerun**, which starts a new generation with the larger allowance. A
 plain retry of the same request can reuse the same malformed response from the cache.
+
+When both replies were complete but the stage's checks rejected them, the dashboard says so
+instead: it shows the tokens each reply used against its budget, so you can see a larger
+budget would not help, and each attempt's rejection reason. A Draft that must cite a
+reviewer pick or an answered follow-up question, for example, needs usable evidence for it;
+fix that at Evidence, then retry.
 The Evidence contract now asks for at most six concise records and exact contiguous
 excerpts; remaining coverage gaps must stay visible.
 

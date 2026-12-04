@@ -161,7 +161,12 @@ Default limits for a new run:
 | Usable sources to aim for | 3 |
 | Sources processed at most | 8 |
 | Candidate sources kept | 10 |
-| Output tokens per model reply | 4,000 |
+| Output tokens per model reply | 4,000, for three research questions |
+| Output token ceiling | 8,000 |
+
+Evidence and Draft replies get a third more output tokens for each research question beyond
+three, counting follow-up questions, up to the ceiling (`--output-token-ceiling`, or
+**Output token ceiling** in the dashboard). See [reply budget](docs/operations.md#reply-budget).
 
 Retries count toward these limits; saved responses do not. They cap requests, not spending,
 so your provider's bill is the final word. The setup script defaults to
@@ -244,7 +249,7 @@ They were recorded with Python 3.11.8. See the [example notes](examples/README.m
 
 As of 4 December 2026:
 
-- **Tests:** 193 pytest checks and 25 Node dashboard progress checks passed. They run without
+- **Tests:** 241 pytest checks and 30 Node dashboard progress checks passed. They run without
   credentials or live API calls; pytest also runs the Node checks when Node is installed.
 - **Local live runs:** five have finished, two on schema 4. Their
   private run directories are not included in the repository; see the [validation record](docs/validation.md).

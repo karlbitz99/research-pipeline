@@ -73,6 +73,29 @@ uv run --no-editable research rerun RUN_ID --from 04 --max-model-calls 24
 Rerun regenerates its starting stage. To revise an already completed draft manually,
 rerun stage 05, edit the newly produced draft at its gate, then approve it.
 
+### Reply budget
+
+`--max-output-tokens` (default 4,000 for `run`) is the output-token budget for one model
+reply, sized for three research questions. Research questions are the approved Scope's
+subquestions plus the follow-up questions F1, F2… that a follow-up search numbers. At
+Evidence and Draft, each question beyond three adds a third of that budget, rounded up: five
+questions give 4,000 × 5 / 3 = 6,667. Scope and Verify keep the set budget. Growth stops at
+`--output-token-ceiling` (default 8,000, at most 16,000). Set the ceiling equal to
+`--max-output-tokens` to turn growth off. A ceiling lower than the per-reply budget is
+refused. You pay only for the tokens a model writes, not for unused budget.
+
+The budget is worked out when the stage calls the model, from files you have already approved,
+so follow-up questions count from the round that numbers them, and replay sends the same
+budget. At an Evidence or Draft gate, `review RUN_ID` prints the stage's budget. Raise either
+value on a rerun:
+
+```sh
+uv run --no-editable research rerun RUN_ID --from 05 --max-output-tokens 6000 --output-token-ceiling 12000
+```
+
+Runs made before schema 7 use a saved runtime that sends `--max-output-tokens` at every stage.
+For those, raise `--max-output-tokens`; `--output-token-ceiling` is refused.
+
 ## Replay
 
 Replay requires a completed source run. It creates a separate run using saved responses,
@@ -92,6 +115,8 @@ copies its approved upstream outputs and re-executes from that generation's entr
 | HF model/provider/schema failure | Check inference permissions, credits, model availability, and JSON-schema support; select an explicit supported pair |
 | Rate limit or temporary outage | Wait for account availability, then `review RUN_ID --retry`; attempts remain counted |
 | Model output remains malformed | Inspect saved responses; improve the stage contract and rerun that stage |
+| Reply cut off at its output-token budget | The saved reply used the whole budget and is incomplete JSON. Rerun the stage with a larger `--max-output-tokens`, or a higher `--output-token-ceiling` at Evidence or Draft |
+| Complete replies rejected after two attempts | The replies fit the budget, so more tokens won't help. Read the reason: a Draft that must cite a reviewer pick or an answered follow-up needs usable evidence for it. Fix that at Evidence (`rerun --from 04`), then retry |
 | Source HTTP error or blocked download | Inspect the source note; choose an accessible source and rerun discovery |
 | Access denied (403) | New guarded Read tries reserves without repeated automatic retries. Add an accessible document or request bounded recovery. |
 | Sparse Read coverage | Use `--find-more`, `upgrade --input`, or `--accept-limited "reason"`; no readable text cannot proceed. |

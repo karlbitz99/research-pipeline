@@ -586,6 +586,115 @@ def test_truncated_model_response_diagnostic_is_separate_from_call_budget(dashbo
     assert action(dashboard, result["run_id"], "replay")["status"] == "finished"
 
 
+def add_subquestions(app, run_id, count):
+    """Edit the Scope handoff at its review, as a reviewer would."""
+    artifact = app.artifact(run_id, "01_scope/plan.json")
+    plan = json.loads(artifact["content"])
+    plan["subquestions"] += [f"An added subquestion {n + 1}?" for n in range(count)]
+    app.edit(run_id, server.EditArtifact(path=artifact["path"], content=json.dumps(plan),
+                                         expected_sha256=artifact["sha256"]))
+
+
+def sent_budgets(app, run_id, stage):
+    run = app.locate(run_id)
+    return sorted({record["request"]["max_tokens"] for record in (
+        json.loads(path.read_text()) for path in (run / "recordings").glob("*.json"))
+        if record["kind"] == "model" and record["request"]["stage"] == stage})
+
+
+def test_scoreboard_and_run_details_show_each_stages_reply_budget(dashboard):
+    run_id = start(dashboard)
+    budget = dashboard.detail(run_id)["output_budget"]
+    assert budget["scaled"] and budget["questions"] == 3 and budget["ceiling"] == 8000
+    assert set(budget["stages"].values()) == {4000}
+    assert budget["summary"] == ("4,000 output tokens per model reply. 3 research questions; "
+                                 "Evidence and Draft would get more beyond 3, up to 8,000.")
+    add_subquestions(dashboard, run_id, 2)
+    budget = dashboard.detail(run_id)["output_budget"]
+    assert budget["questions"] == 5 and budget["scaled_stages"] == ["04_evidence", "05_draft"]
+    assert budget["stages"] == {"01_scope": 4000, "02_discover": 4000, "03_read": 4000,
+                                "04_evidence": 6667, "05_draft": 6667, "06_verify": 4000}
+    assert budget["summary"] == ("4,000 output tokens per model reply; Evidence and Draft get 6,667 "
+                                 "for 5 research questions (4,000 covers 3, ceiling 8,000).")
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    # What the dashboard shows is what each stage sent.
+    for stage in ("01_scope", "04_evidence", "05_draft", "06_verify"):
+        assert sent_budgets(dashboard, run_id, stage) == [budget["stages"][stage]]
+    with pytest.raises(ValueError, match="ceiling cannot be lower"):
+        server.NewRun(mode="demo", max_output_tokens=6000, output_token_ceiling=4000,
+                      request_id="ceiling-below-budget")
+
+
+def test_a_saved_runtime_shows_one_reply_budget(dashboard):
+    import importlib
+
+    from research_pipeline.compat import legacy_module
+    models = importlib.import_module("research_pipeline.legacy.v6.models")
+    question = json.loads((dashboard.root / "fixtures/architecture.json").read_text())["question"]
+    run = legacy_module("v6").make_run(dashboard.root, models.ResearchBrief(question=question), "demo",
+                                       models.Settings(), fixture="architecture")
+    server.Runtime(dashboard.root, run).execute()
+    add_subquestions(dashboard, run.name, 2)
+    budget = dashboard.detail(run.name)["output_budget"]
+    assert not budget["scaled"] and budget["scaled_stages"] == []
+    assert set(budget["stages"].values()) == {2000} and budget["ceiling"] == 2000
+    assert budget["summary"] == "2,000 output tokens per model reply at every stage (saved runtime)."
+
+
+def test_complete_replies_rejected_by_checks_are_not_called_a_token_limit(dashboard, monkeypatch):
+    from research_pipeline.adapters import FixtureClient
+
+    original_model = FixtureClient.model
+
+    def inline_citations(client, request):
+        result = original_model(client, request)
+        if request["stage"] == "05_draft":
+            composition = json.loads(result["content"])
+            composition["main_claim"]["text"] += " [E1]"
+            result = result | {"content": json.dumps(composition),
+                               "usage": {"completion_tokens": 900 + 100 * request["attempt"]}}
+        return result
+
+    monkeypatch.setattr(FixtureClient, "model", inline_citations)
+    result = dashboard.start(server.NewRun(mode="demo", guided=False, request_id="rejected-draft"))
+    assert wait_job(dashboard, result["job"])["status"] == "failed"
+    data = dashboard.detail(result["run_id"])
+    assert data["manifest"]["pending_stage"] == "05_draft"
+    diagnostic = data["diagnostic"]
+    assert diagnostic["kind"] == "rejected"
+    assert diagnostic["message"] == (
+        "Both replies were complete (900 and 1,000 of 4,000 output tokens), so the output-token "
+        "budget was not the limit: the stage's checks rejected them. Last reason: Return plain "
+        "prose; put citations only in evidence_ids. Retrying asks the model again under the same rules.")
+    assert [row["attempt"] for row in diagnostic["attempts"]] == [1, 0]
+    assert all(row["note"] == "Rejected: Return plain prose; put citations only in evidence_ids."
+               and not row["at_limit"] and row["parse_error"] is None and row["max_tokens"] == 4000
+               for row in diagnostic["attempts"])
+
+
+def test_a_reply_cut_off_at_a_grown_budget_is_a_token_limit(dashboard, monkeypatch):
+    from research_pipeline.adapters import FixtureClient
+
+    original_model = FixtureClient.model
+
+    def truncated(client, request):
+        if request["stage"] == "05_draft":
+            return {"content": '{"title": "Cut off', "usage": {"completion_tokens": request["max_tokens"]}}
+        return original_model(client, request)
+
+    run_id = start(dashboard)
+    add_subquestions(dashboard, run_id, 2)
+    monkeypatch.setattr(FixtureClient, "model", truncated)
+    statuses = [action(dashboard, run_id, "approve")["status"] for _ in range(4)]
+    assert statuses == ["finished", "finished", "finished", "failed"]
+    diagnostic = dashboard.detail(run_id)["diagnostic"]
+    assert diagnostic["kind"] == "output_token_limit"
+    assert "6,667-token output limit" in diagnostic["message"]
+    assert [row["max_tokens"] for row in diagnostic["attempts"]] == [6667, 6667]
+    assert all(row["at_limit"] and row["parse_error"] for row in diagnostic["attempts"])
+
+
 def test_rerun_limit_changes_preserve_previous_settings_and_replay(dashboard):
     run_id = start(dashboard, guided=False)
     original_report = dashboard.artifact(run_id, "report.md")["content"]
