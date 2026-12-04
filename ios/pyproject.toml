@@ -1,0 +1,49 @@
+# Briefcase project for the iOS spike. Build steps: docs/ios.md.
+# Run every briefcase command from this folder with Python 3.13:
+#   uvx --python 3.13 briefcase run iOS
+[tool.briefcase]
+project_name = "research-relay"
+# Change this to a reverse-domain name you control before signing for a device.
+bundle = "com.example"
+version = "0.1.0"
+author = "Research Relay contributors"
+# Briefcase requires a PEP 639 license. The repository has none yet; replace this
+# placeholder when one is chosen.
+license = "LicenseRef-Proprietary"
+
+[tool.briefcase.app.researchrelay]
+formal_name = "Research Relay"
+description = "Inspectable research pipeline with human review gates, running on-device."
+# The dashboard and the workspace files come straight from the repository root.
+sources = [
+  "src/researchrelay",
+  "../dashboard",
+  "../stages",
+  "../references",
+  "../fixtures",
+  "../IDENTITY.md",
+  "../CONTEXT.md",
+]
+# The pipeline and its locked dependencies are listed in build-inputs/requirements.txt,
+# written by scripts/build_wheels.sh from uv.lock. --no-deps keeps pip from pulling in
+# hf-xet and sqlite-vec, which have no iOS wheels and are never imported.
+requires = []
+requirement_installer_args = [
+  "--no-deps",
+  "--find-links", "./build-inputs/wheels",
+  "-r", "./build-inputs/requirements.txt",
+]
+
+[tool.briefcase.app.researchrelay.iOS]
+requires = [
+  "toga-iOS==0.5.7",
+  "toga-core==0.5.7",
+  "travertino==0.5.7",
+  "rubicon-objc==0.5.7",
+  "fonttools==4.69.1",
+  "std-nslog==1.0.3",
+]
+# Let the WebView load the in-app server on 127.0.0.1, and show Documents in the Files app.
+info."NSAppTransportSecurity" = { NSAllowsLocalNetworking = true }
+info."UIFileSharingEnabled" = true
+info."LSSupportsOpeningDocumentsInPlace" = true
