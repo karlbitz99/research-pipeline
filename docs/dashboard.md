@@ -330,6 +330,8 @@ browser's print window with only the report, in dark ink on white, followed by a
 how it was checked. Links to files on this computer (**Saved source text**, **Evidence record**,
 the source library) are left out because they can't be opened from a PDF. Choose **Save as PDF** there (in Safari, the **PDF** menu at the bottom).
 The browser's own PDF keeps links and any language in the report.
+In the iPhone app, **Save as PDF** makes the PDF with the same layout and opens the share sheet;
+see [Saving reports](ios.md#saving-reports).
 See the [rendering checks](report-rendering-validation.json).
 
 ## Follow claims back to sources

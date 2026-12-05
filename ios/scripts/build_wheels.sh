@@ -6,6 +6,8 @@
 #                      are never imported (hf-xet, sqlite-vec)
 # Every source download is checked against uv.lock, the package's own Cargo.lock, or lxml's
 # pinned hashes. Nothing here needs credentials or makes paid calls. See docs/ios.md.
+# A package whose two wheels are already in wheels/ for the locked version is not rebuilt;
+# delete ios/build-inputs to start over. The project wheel and the pins are always rebuilt.
 set -euo pipefail
 
 CIBUILDWHEEL=cibuildwheel==4.3.5
@@ -72,7 +74,14 @@ EOF
 # broken build in ~/.cache/pip/wheels.
 sed 's/^xbuild-tools = \[\]/xbuild-tools = ["cargo", "rustc", "rustup"]/' $WORK/cibw.toml > $WORK/cibw-rust.toml
 
+built() {  # built NAME: the device and simulator wheels for the locked version exist
+  local stem=${${SDIST[$1]:t}%.tar.gz}
+  local device=($OUT/wheels/${stem}-*_iphoneos.whl(N)) simulator=($OUT/wheels/${stem}-*_iphonesimulator.whl(N))
+  (( ${#device} && ${#simulator} ))
+}
+
 build() {  # build NAME SOURCE CONFIG
+  if built $1; then echo "$1: already built"; return; fi
   echo "Building $1 ..."
   local start=$SECONDS
   if ! uvx --python $PYTHON $CIBUILDWHEEL --platform ios --config-file $3 \
@@ -90,25 +99,33 @@ build regex ${SDIST[regex]} $WORK/cibw.toml
 build pyyaml ${SDIST[pyyaml]} $WORK/cibw.toml  # no libyaml on iOS: pure-Python fallback
 
 # --- zstandard: cffi is an optional backend that cannot build without libffi ----------------
-src=$(unpack zstandard)
-sed -i '' '/"cffi[^"]*",$/d' $src/pyproject.toml
-build zstandard $src $WORK/cibw.toml
+if ! built zstandard; then
+  src=$(unpack zstandard)
+  sed -i '' '/"cffi[^"]*",$/d' $src/pyproject.toml
+  build zstandard $src $WORK/cibw.toml
+else
+  echo "zstandard: already built"
+fi
 
 # --- uuid-utils: mac_address has no iOS branch, and abi3 links -lpython3.10 on iOS ----------
-src=$(unpack uuid-utils)
-mac=$(awk '/^name = "mac_address"$/{f=1} f&&/^version/{v=$3} f&&/^checksum/{print v, $3; exit}' \
-      $src/Cargo.lock | tr -d '"')
-mac_version=${mac% *} mac_sha=${mac#* }
-fetch https://static.crates.io/crates/mac_address/mac_address-$mac_version.crate $mac_sha \
-      $WORK/sdists/mac_address-$mac_version.crate
-mkdir -p $src/vendor && tar -xzf $WORK/sdists/mac_address-$mac_version.crate -C $src/vendor
-mv $src/vendor/mac_address-$mac_version $src/vendor/mac_address
-sed -i '' 's/target_os = "macos",/target_os = "macos", target_os = "ios",/g' \
-    $src/vendor/mac_address/src/lib.rs $src/vendor/mac_address/src/iter/mod.rs \
-    $src/vendor/mac_address/Cargo.toml
-printf '\n[patch.crates-io]\nmac_address = { path = "vendor/mac_address" }\n' >> $src/Cargo.toml
-sed -i '' '/"abi3-py310",/d; /"generate-import-lib",/d' $src/Cargo.toml
-build uuid-utils $src $WORK/cibw-rust.toml
+if ! built uuid-utils; then
+  src=$(unpack uuid-utils)
+  mac=$(awk '/^name = "mac_address"$/{f=1} f&&/^version/{v=$3} f&&/^checksum/{print v, $3; exit}' \
+        $src/Cargo.lock | tr -d '"')
+  mac_version=${mac% *} mac_sha=${mac#* }
+  fetch https://static.crates.io/crates/mac_address/mac_address-$mac_version.crate $mac_sha \
+        $WORK/sdists/mac_address-$mac_version.crate
+  mkdir -p $src/vendor && tar -xzf $WORK/sdists/mac_address-$mac_version.crate -C $src/vendor
+  mv $src/vendor/mac_address-$mac_version $src/vendor/mac_address
+  sed -i '' 's/target_os = "macos",/target_os = "macos", target_os = "ios",/g' \
+      $src/vendor/mac_address/src/lib.rs $src/vendor/mac_address/src/iter/mod.rs \
+      $src/vendor/mac_address/Cargo.toml
+  printf '\n[patch.crates-io]\nmac_address = { path = "vendor/mac_address" }\n' >> $src/Cargo.toml
+  sed -i '' '/"abi3-py310",/d; /"generate-import-lib",/d' $src/Cargo.toml
+  build uuid-utils $src $WORK/cibw-rust.toml
+else
+  echo "uuid-utils: already built"
+fi
 
 # --- lxml: cross-compile static libxml2 + libxslt for each slice ------------------------------
 fetch https://download.gnome.org/sources/libxml2/${LIBXML2%.*}/libxml2-$LIBXML2.tar.xz \
@@ -116,6 +133,7 @@ fetch https://download.gnome.org/sources/libxml2/${LIBXML2%.*}/libxml2-$LIBXML2.
 fetch https://download.gnome.org/sources/libxslt/${LIBXSLT%.*}/libxslt-$LIBXSLT.tar.xz \
       $LIBXSLT_SHA256 $WORK/sdists/libxslt-$LIBXSLT.tar.xz
 for sdk in iphoneos iphonesimulator; do
+  built lxml && break
   [[ $sdk == iphoneos ]] && target=arm64-apple-ios13.0 || target=arm64-apple-ios13.0-simulator
   prefix=$WORK/xml/$sdk build_dir=$WORK/xml/build-$sdk
   if [[ ! -x $prefix/bin/xslt-config ]]; then
