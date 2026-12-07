@@ -25,15 +25,15 @@
     }
   ],
   "facts": [
-    {"source": 0, "paragraph": 1, "claim": "ICM makes stage responsibilities explicit through folder structure and contracts.", "kind": "supported"},
-    {"source": 0, "paragraph": 2, "claim": "Separating stable references from working files creates a visible human edit surface.", "kind": "supported"},
-    {"source": 0, "paragraph": 3, "claim": "The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation.", "kind": "inference"},
-    {"source": 1, "paragraph": 1, "claim": "LangGraph supplies explicit execution state and persistence.", "kind": "supported"},
-    {"source": 1, "paragraph": 2, "claim": "Separating generation from review avoids repeating generation when an interrupt resumes.", "kind": "supported"},
-    {"source": 1, "paragraph": 3, "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.", "kind": "inference"}
+    {"source": 0, "paragraph": 1, "title": "Numbered stage folders and contracts make each stage's job explicit", "claim": "ICM makes stage responsibilities explicit through folder structure and contracts.", "kind": "supported"},
+    {"source": 0, "paragraph": 2, "title": "Keeping references apart from working files lets people edit handoffs", "claim": "Separating stable references from working files creates a visible human edit surface.", "kind": "supported"},
+    {"source": 0, "paragraph": 3, "title": "ICM's reported benefits come from experience, not a controlled test", "claim": "The paper's reported experience does not establish a measured quality advantage for this Hugging Face implementation.", "kind": "inference"},
+    {"source": 1, "paragraph": 1, "title": "LangGraph keeps explicit execution state and saves it between runs", "claim": "LangGraph supplies explicit execution state and persistence.", "kind": "supported"},
+    {"source": 1, "paragraph": 2, "title": "Review needs its own node because resuming reruns the interrupted node", "claim": "Separating generation from review avoids repeating generation when an interrupt resumes.", "kind": "supported"},
+    {"source": 1, "paragraph": 3, "title": "ICM can organize context while LangGraph controls execution", "claim": "A hybrid can use ICM for inspectable context and LangGraph for execution control.", "kind": "inference"}
   ],
   "gaps": ["This fixture does not measure model quality, live API compatibility, or comparative workflow performance."],
   "follow_up_sources": [{"title": "Authored teaching note: review gates (follow-up only)", "url": "https://example.org/fixtures/review-gates-teaching-note", "paragraphs": ["SYNTHETIC TEACHING SOURCE. A follow-up search finds this authored note; it is not retrieved documentation.", "A review gate saves each stage's handoff before a person approves it, so an edit is checked and recorded before the next stage reads it.", "Returning to an earlier stage for a follow-up keeps the approved records unchanged and adds new ones, so the history of each answer stays visible."]}],
-  "follow_up_facts": [{"source": 0, "paragraph": 1, "claim": "Review gates record a person's approval and edits before the next stage reads a handoff.", "kind": "supported"}, {"source": 0, "paragraph": 2, "claim": "A follow-up round adds records without rewriting approved ones, which keeps each answer's history visible.", "kind": "supported"}],
+  "follow_up_facts": [{"source": 0, "paragraph": 1, "title": "Review gates check and record edits before the next stage reads them", "claim": "Review gates record a person's approval and edits before the next stage reads a handoff.", "kind": "supported"}, {"source": 0, "paragraph": 2, "title": "Follow-up rounds add records without rewriting approved ones", "claim": "A follow-up round adds records without rewriting approved ones, which keeps each answer's history visible.", "kind": "supported"}],
   "references": ["https://arxiv.org/abs/2603.16021v2", "https://docs.langchain.com/oss/python/langgraph/overview", "https://docs.langchain.com/oss/python/langgraph/interrupts"]
 }

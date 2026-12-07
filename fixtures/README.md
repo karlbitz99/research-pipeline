@@ -6,7 +6,8 @@ in demo mode. Architecture notes summarize the attributed primary references lis
 in the fixture; their excerpts quote the teaching notes, not those references.
 Urban observations are deliberately fictional and contain no claimed scientific results.
 
-The scripted model adapter supports only these two fixture topics. It uses supplied
+Each scripted fact also supplies its evidence `title`, a short summary written with the
+fixture, never a quotation. The scripted model adapter supports only these two fixture topics. It uses supplied
 evidence records when rendering the draft, so edit/resume can be demonstrated. It
 cannot interpret new instructions or research a novel question. Use live mode to
 evaluate those capabilities. Strict replay uses recorded request hashes rather than

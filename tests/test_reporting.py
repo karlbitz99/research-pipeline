@@ -11,6 +11,7 @@ from research_pipeline.compat import (
     V5_HASH,
     V6_HASH,
     V7_HASH,
+    V8_HASH,
     freeze_legacy_contracts,
     legacy_module,
 )
@@ -33,6 +34,8 @@ from research_pipeline.reporting import (
     answer_issues,
     binding_picks,
     composition_issues,
+    evidence_title_issues,
+    non_answer_issues,
     passages_for,
     pick_issues,
     provenance,
@@ -48,7 +51,7 @@ def test_every_new_run_gets_structure_and_code_owned_source_trail(new_run, works
     runtime = new_run(topic)
     runtime.execute(auto_approve=True)
     manifest = runtime.manifest
-    assert manifest.schema_version == 8 and manifest.report_format == "structured-v1"
+    assert manifest.schema_version == 9 and manifest.report_format == "structured-v1"
     assert manifest.usage.model_requests == 4 and manifest.usage.external_requests == 0
     report = (runtime.run / "report.md").read_text()
     evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
@@ -187,6 +190,7 @@ def test_followup_retains_approved_records_and_identifiers_automatically(new_run
     path = runtime.run / "04_evidence/evidence.json"
     prior = read_json(path)
     prior["items"][0]["claim"] = "A reviewer narrowed this claim before follow-up."
+    prior["items"][1]["title"] = "A reviewer's own title, kept through the follow-up"
     prior["followup_queries"] = ["One targeted follow-up query"]
     write_json(path, prior)
     runtime.execute(resume=True)
@@ -198,10 +202,14 @@ def test_followup_retains_approved_records_and_identifiers_automatically(new_run
     # Approved records stay as they were; the follow-up source adds records that answer F1.
     assert current["items"][:len(prior["items"])] == prior["items"]
     assert [item["answers"] for item in current["items"][len(prior["items"]):]] == [["F1"], ["F1"]]
+    assert all(item["title"] for item in current["items"][len(prior["items"]):])
     assert current["followup_queries"] == []
     assert read_json(runtime.run / "04_evidence/previous_evidence.json")["items"] == prior["items"]
     runtime.execute(resume=True, auto_approve=True)
     assert prior["items"][0]["claim"] in (runtime.run / "report.md").read_text()
+    # A title approved before the follow-up keeps its approved wording in the report.
+    assert "### E2 — A reviewer's own title, kept through the follow-up\n" in (
+        runtime.run / "report.md").read_text()
     assert (replay(workspace, runtime.run).run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
 
 
@@ -232,7 +240,7 @@ def test_saved_v2_runtime_is_pinned_and_new_copy_uses_structured_defaults(worksp
 
 @pytest.mark.parametrize("version, schema, expected", [("v3", 3, V3_HASH), ("v4", 4, V4_HASH),
                                                        ("v5", 5, V5_HASH), ("v6", 6, V6_HASH),
-                                                       ("v7", 7, V7_HASH)])
+                                                       ("v7", 7, V7_HASH), ("v8", 8, V8_HASH)])
 def test_saved_runtime_is_pinned_across_resume_rerun_and_replay(workspace, version, schema, expected):
     import importlib
     old = legacy_module(version)
@@ -275,7 +283,8 @@ def test_evidence_and_draft_must_use_every_reviewer_pick():
 
     def chosen(*ids):
         return EvidenceSelections(new_items=[
-            EvidenceSelection(passage_id=pid, claim="A claim.", kind="supported", explanation="")
+            EvidenceSelection(passage_id=pid, title="What it shows", claim="A claim.",
+                              kind="supported", explanation="")
             for pid in ids], gaps=[], followup_queries=[])
 
     assert selection_issues(chosen("P1", "P2"), passages, ["Sa"], 7) == []
@@ -301,7 +310,8 @@ def test_follow_up_answers_are_checked_and_the_draft_must_cite_them():
     passages = Passages(passages=[
         Passage(id="P1", source_id="Sa", segment_id="p1-b1", start=0, end=4, text="text")])
     selection = EvidenceSelections(new_items=[EvidenceSelection(
-        passage_id="P1", claim="A claim.", kind="supported", explanation="", answers=["F2"])],
+        passage_id="P1", title="What it shows", claim="A claim.", kind="supported",
+        explanation="", answers=["F2"])],
         gaps=[], followup_queries=[])
     assert selection_issues(selection, passages, follow_ups=["F1", "F2"]) == []
     assert selection_issues(selection, passages, follow_ups=["F1"]) == [
@@ -355,7 +365,8 @@ def test_evidence_may_list_a_named_pick_as_unusable_with_a_reason():
 
     def reply(ids, unusable):
         return EvidenceSelections.model_validate({"new_items": [
-            {"passage_id": pid, "claim": "A claim.", "kind": "supported", "explanation": ""}
+            {"passage_id": pid, "title": "What it shows", "claim": "A claim.", "kind": "supported",
+             "explanation": ""}
             for pid in ids], "gaps": [], "followup_queries": [],
             "unusable_picks": [{"source_id": sid, "reason": why} for sid, why in unusable]})
 
@@ -438,7 +449,7 @@ def test_the_report_traces_each_follow_up_or_says_it_is_still_open():
             "## Limitations and open questions\n\n- Gap\n\n## Conclusion\n\nDone. [E1]\n")
     markdown, data = provenance(body, evidence, inventory)
     assert ("- ◆ **F1**: Why did it change? Sources found for it and read: Saaaaaaaaaaaa. "
-            "Answered by E2 in Supporting analysis › Why.") in markdown
+            "Answered by E2. Cited in Supporting analysis › Why.") in markdown
     assert ("- ▲ **F2**: Who noticed? No source found for it could be read. "
             "No approved quote answers it, so it remains open.") in markdown
     assert "Found for follow-up ◆ F1. Retrieved" in markdown
@@ -451,7 +462,7 @@ def test_the_report_traces_each_follow_up_or_says_it_is_still_open():
     assert data["follow_ups"][1]["evidence_ids"] == []
     # An answer that the narrative stops citing is reported as such.
     markdown, _ = provenance(body.replace("[E2]", "[E1]"), evidence, inventory)
-    assert "Its approved answers (E2) are not cited here." in markdown
+    assert "Its approved answers are not cited here: E2." in markdown
 
 
 def test_unknown_follow_up_answers_block_evidence_approval(new_run):
@@ -482,3 +493,169 @@ def test_a_follow_up_with_no_answer_is_listed_as_open(new_run):
     report = (runtime.run / "report.md").read_text()
     assert "- ◆ **F1**: A question no source answers" in report
     assert "No approved quote answers it, so it remains open." in report
+
+
+@pytest.mark.parametrize("topic", ["architecture", "urban-trees"])
+def test_each_record_gets_a_plain_english_title_shown_with_its_id(new_run, workspace, topic):
+    runtime = new_run(topic)
+    runtime.execute(auto_approve=True)
+    fixture = read_json(workspace / "fixtures" / f"{topic}.json")
+    evidence = read_record(runtime.run / "04_evidence/evidence.json", EvidenceSet)
+    assert [item.title for item in evidence.items] == [fact["title"] for fact in fixture["facts"]]
+    view = (runtime.run / "04_evidence/evidence.md").read_text()
+    report = (runtime.run / "report.md").read_text()
+    for item in evidence.items:
+        # The view keeps the bare ID as its heading, so links to evidence.md#e1 still land.
+        assert (f"## {item.id}\n\nTitle (a summary of what the quote shows, not a quote): "
+                f"{item.title}\n") in view
+        assert f"### {item.id} — {item.title}\n" in report
+    assert "approved at Evidence review; it is not a quotation." in report
+    trace = read_json(runtime.run / "traceability.json")
+    assert {entry["id"]: entry["title"] for entry in trace["evidence"]} == {
+        item.id: item.title for item in evidence.items}
+    assert (replay(workspace, runtime.run).run / "report.md").read_text() == report
+
+
+QUOTE = "Shaded pavement stayed cooler than sunlit pavement all afternoon."
+
+
+@pytest.mark.parametrize("title, problem", [
+    ("", "P1 needs a title"),
+    ("   ", "P1 needs a title"),
+    ("Shade cooled the pavement\nall afternoon", "Keep the title of P1 on one line"),
+    (" ".join(["shade"] * 17), "Shorten the title of P1 to about 12 words"),
+    ("E3", "The title of P1 is only an identifier"),
+    ("Evidence E3.", "The title of P1 is only an identifier"),
+    ("Quote P0123456789abcdef", "The title of P1 is only an identifier"),
+    (QUOTE, "The title of P1 copies its quote"),
+    (f"“{QUOTE.lower()}”", "The title of P1 copies its quote"),
+    (f"Observers say {QUOTE}", "The title of P1 copies its quote"),
+    ("No relevant information about pavement", "The title for P1 says the passage has nothing"),
+    ("This passage does not address street trees", "The title for P1 says the passage has nothing"),
+])
+def test_a_title_is_one_short_line_of_its_own_words(title, problem):
+    passages = Passages(passages=[
+        Passage(id="P1", source_id="Sa", segment_id="p1-b1", start=0, end=len(QUOTE), text=QUOTE)])
+    reply = EvidenceSelections(new_items=[EvidenceSelection(
+        passage_id="P1", title=title, claim="Shade cooled one pavement.", kind="supported",
+        explanation="")], gaps=[], followup_queries=[])
+    issues = selection_issues(reply, passages)
+    assert any(issue.startswith(problem) for issue in issues), issues
+    # Approval checks the same title on the record, which no longer names the passage.
+    evidence = EvidenceSet(gaps=[], items=[EvidenceItem(
+        id="E1", title=title, claim="Shade cooled one pavement.", source_id="Sa",
+        segment_id="p1-b1", excerpt=QUOTE)])
+    assert evidence_title_issues(evidence) + non_answer_issues(evidence)
+
+
+@pytest.mark.parametrize("title", [
+    "Shade kept one pavement cooler than the sun did",
+    # Sharing a phrase with the quote is fine; only the whole quote counts as copied.
+    "Shaded pavement stayed cooler on one fictional street",
+    "No clear air-temperature difference between two sensors",
+    "Street trees cut nearby summer air temperatures by about 2°C",
+])
+def test_a_title_may_share_words_with_its_quote(title):
+    passages = Passages(passages=[
+        Passage(id="P1", source_id="Sa", segment_id="p1-b1", start=0, end=len(QUOTE), text=QUOTE)])
+    reply = EvidenceSelections(new_items=[EvidenceSelection(
+        passage_id="P1", title=title, claim="Shade cooled one pavement.", kind="supported",
+        explanation="")], gaps=[], followup_queries=[])
+    assert selection_issues(reply, passages) == []
+    evidence = resolve_selections(reply, passages, EvidenceSet(items=[], gaps=[]))
+    assert evidence.items[0].title == title and evidence.items[0].excerpt == QUOTE
+    assert evidence_title_issues(evidence) == []
+
+
+def test_a_title_over_the_length_cap_is_refused_at_approval():
+    evidence = EvidenceSet(gaps=[], items=[EvidenceItem(
+        id="E1", title="Shade " + "x" * 120, claim="A claim.", source_id="Sa",
+        segment_id="p1-b1", excerpt=QUOTE)])
+    assert evidence_title_issues(evidence) == [
+        "Shorten the title of E1 to about 12 words, at most 120 characters."]
+
+
+def test_an_evidence_reply_without_usable_titles_is_asked_again(new_run, workspace):
+    runtime = new_run()
+    original = runtime.recorder.client.model
+    attempts = []
+
+    def response(request):
+        result = original(request)
+        if request["stage"] == "04_evidence":
+            attempts.append(request)
+            if len(attempts) == 1:
+                data = json.loads(result["content"])
+                data["new_items"][0]["title"] = ""
+                data["new_items"][1]["title"] = "E2"
+                result["content"] = json.dumps(data)
+        return result
+
+    runtime.recorder.client.model = response
+    runtime.execute(auto_approve=True)
+    assert runtime.manifest.status == "complete" and len(attempts) == 2
+    retry = attempts[1]["messages"][-1]["content"]
+    assert "needs a title" in retry and "is only an identifier" in retry
+    assert all(item["title"] for item in read_json(runtime.run / "04_evidence/evidence.json")["items"])
+    copied = replay(workspace, runtime.run)
+    assert (copied.run / "report.md").read_bytes() == (runtime.run / "report.md").read_bytes()
+
+
+@pytest.mark.parametrize("title, problem", [
+    ("", "E1 needs a title"),
+    ("E1", "The title of E1 is only an identifier"),
+    ("Nothing relevant to the question", "E1 says nothing relevant was found"),
+])
+def test_a_reviewer_cannot_approve_a_record_without_a_usable_title(new_run, title, problem):
+    runtime = new_run()
+    runtime.execute()
+    for _ in range(3):
+        runtime.execute(resume=True)
+    path = runtime.run / "04_evidence/evidence.json"
+    evidence = read_json(path)
+    evidence["items"][0]["title"] = title
+    write_json(path, evidence)
+    with pytest.raises(PipelineError, match=problem):
+        runtime.validate("04_evidence")
+
+
+def test_a_reviewers_edited_title_is_consumed_on_approval(new_run, workspace):
+    runtime = new_run()
+    runtime.execute()
+    for _ in range(3):
+        runtime.execute(resume=True)
+    assert runtime.manifest.pending_stage == "04_evidence"
+    path = runtime.run / "04_evidence/evidence.json"
+    evidence = read_json(path)
+    evidence["items"][0]["title"] = "  A reviewer's plainer   title for the first quote "
+    write_json(path, evidence)
+    runtime.execute(resume=True, auto_approve=True)
+    assert runtime.manifest.status == "complete"
+    approved = read_json(runtime.run / runtime.latest_review("04_evidence").snapshot
+                         / "04_evidence/evidence.json")
+    assert approved["items"][0]["title"] == evidence["items"][0]["title"]
+    view = (runtime.run / "04_evidence/evidence.md").read_text()
+    assert "not a quote): A reviewer's plainer title for the first quote\n" in view
+    report = (runtime.run / "report.md").read_text()
+    assert "### E1 — A reviewer's plainer title for the first quote\n" in report
+    assert (replay(workspace, runtime.run).run / "report.md").read_text() == report
+
+
+def test_records_without_titles_are_named_by_their_id_alone():
+    source = Source(id="S" + "a" * 12, title="A source", kind="web", location="https://a.org/x",
+                    status="read", discovery_queries=["Why?"])
+    inventory = SourceInventory(sources=[source], queries=[], follow_ups=[
+        FollowUp(id="F1", question="Why?", raised_in_round=0)])
+    evidence = EvidenceSet(gaps=[], items=[
+        EvidenceItem(id="E1", claim="A claim.", source_id=source.id, segment_id="p1-b1",
+                     excerpt="text", answers=["F1"]),
+        EvidenceItem(id="E2", title="Changes, causes, and limits", claim="A claim.",
+                     source_id=source.id, segment_id="p1-b1", excerpt="text", answers=["F1"])])
+    body = ("# Title\n\n## Main claim\n\nA claim. [E1] [E2]\n\n## Supporting analysis\n\n"
+            "### Why\n\nIt changed. [E1]\n\n## Disagreements\n\nNone. [E1]\n\n"
+            "## Limitations and open questions\n\n- Gap\n\n## Conclusion\n\nDone. [E1]\n")
+    markdown, data = provenance(body, evidence, inventory)
+    assert "### E1\n" in markdown and "### E2 — Changes, causes, and limits\n" in markdown
+    # A title can hold commas, so a list that names one separates records with semicolons.
+    assert "Answered by E1; E2 — Changes, causes, and limits. Cited in Main claim" in markdown
+    assert [entry["title"] for entry in data["evidence"]] == ["", "Changes, causes, and limits"]

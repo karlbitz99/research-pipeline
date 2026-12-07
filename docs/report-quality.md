@@ -79,6 +79,12 @@ repair is required for the default report structure and source trail.
    answer is listed as still open, and one whose answers are not cited says so. References
    say **Found for follow-up ◆ F1**, and the evidence trail says **Answers follow-up ◆ F1**.
    The Draft must cite at least one answer for each answered question.
+   Wherever these sections name an evidence record they give its title too: the evidence trail
+   heads each record **E3 — Street trees cut nearby summer air temperatures by about 2°C**,
+   and a follow-up line reads "Answered by E3 — …; E5 — …. Cited in …". The title is a short
+   plain-English summary of what the quote shows, approved at Evidence review, and the trail
+   says it is not a quotation. The quote below it is the evidence. A record from a run made
+   before schema 9 has no title and is named by its ID alone.
 5. **Review/export:** required section order, paragraph citations, known IDs, and exact excerpts
    are checked again. The authoritative narrative remains editable in `05_draft/draft.md`.
    Export writes `report.md` and `traceability.json`, including each cited paragraph's evidence
@@ -102,7 +108,8 @@ Schema 4 changes how sources and text are chosen, not the report format. Schema 
 Evidence quote, and the Draft cite, each source the reviewer picked at Discover. Schema 6
 traces follow-up questions from their sources to the report. Schema 8 excuses a pick whose saved
 text doesn't match its own title, lets Evidence release a pick with nothing usable, with a
-reason, and keeps a "nothing relevant found" claim out of the evidence. See the
+reason, and keeps a "nothing relevant found" claim out of the evidence. Schema 9 gives each
+evidence record a plain-English title shown beside its ID. See the
 [core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.

@@ -60,6 +60,7 @@ from .reporting import (
     compose,
     composition_issues,
     empty_report,
+    evidence_title_issues,
     follow_up_mark,
     group_passages,
     non_answer_issues,
@@ -185,7 +186,7 @@ def make_run(workspace: Path, brief: ResearchBrief, mode: str, settings: Setting
             copied.append(relative)
         brief = brief.model_copy(update={"inputs": list(dict.fromkeys(copied))})
         manifest = RunManifest(
-            schema_version=8, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
+            schema_version=9, report_format="structured-v1", run_id=run_id, started_at=now(), mode=mode, fixture=fixture,
             brief_sha256=digest(canonical(brief.model_dump())),
             implementation_sha256=implementation_hash(),
             settings=settings, dependencies=dependency_versions(),
@@ -718,7 +719,9 @@ class Runtime:
                  "unusable_picks with the reason instead of quoting it. ") if required else ""
         result = self.model("04_evidence", instructions,
                             f"Interpret up to {limit if required else 'six'} NEW passages by their "
-                            f"passage_id. {picks}{answering}Do not generate quotations, "
+                            f"passage_id. Give each a title: a plain-English phrase of about 12 words "
+                            "or fewer saying what the passage shows, in your own words, not a quote. "
+                            f"{picks}{answering}Do not generate quotations, "
                             "source IDs, segment IDs, or evidence IDs: Python supplies these. Prior approved "
                             "records are preserved unchanged. Identify gaps and at most two follow-up queries.",
                             EvidenceSelections,
@@ -851,7 +854,8 @@ class Runtime:
             docs = read_record(self.path("03_read/documents.json"), Documents)
             inventory = read_record(self.path("03_read/sources.json"), SourceInventory)
             problems = (evidence_issues(evidence, docs) + answer_issues(evidence, inventory.follow_ups)
-                        + non_answer_issues(evidence) + pick_issues(evidence, inventory))
+                        + evidence_title_issues(evidence) + non_answer_issues(evidence)
+                        + pick_issues(evidence, inventory))
             if problems:
                 raise PipelineError("; ".join(problems))
         elif stage == "05_draft":
@@ -968,7 +972,12 @@ class Runtime:
                 lines += [f"- {follow_up_mark(item.id)} **{item.id}**: {item.question}"
                           for item in follow_ups] + [""]
             for item in evidence.items:
-                lines += [f"## {item.id}", "", f"**{item.kind}**: {item.claim}", ""]
+                # The heading stays the bare ID: links to this view use #e3 as their anchor.
+                lines += [f"## {item.id}", ""]
+                if item.title.strip():
+                    lines += ["Title (a summary of what the quote shows, not a quote): "
+                              + " ".join(item.title.split()), ""]
+                lines += [f"**{item.kind}**: {item.claim}", ""]
                 if item.answers:
                     lines += ["Answers follow-up " + ", ".join(
                         f"{follow_up_mark(fid)} {fid}" for fid in item.answers) + ".", ""]
@@ -1149,7 +1158,7 @@ def replay(workspace: Path, source_run: Path) -> Runtime:
         review = next(r for r in reversed(original.reviews) if r.stage == stage)
         prior_reviews.append(review)
     manifest = RunManifest(
-        schema_version=8, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
+        schema_version=9, report_format=original.report_format, run_id=run_id, started_at=original.started_at, mode="replay", fixture=original.fixture,
         brief_sha256=original.brief_sha256,
         implementation_sha256=original.implementation_sha256,
         replay_source=str(source_run), replay_generation=original.generation,

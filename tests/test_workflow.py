@@ -173,7 +173,10 @@ def test_one_followup_round_is_bounded_and_replay_matches(new_run, workspace):
     # The report says where F1 is answered, and nothing marks it as open.
     report = (runtime.run / "report.md").read_text()
     assert "## Follow-up questions" in report and "- ◆ **F1**: one targeted follow-up" in report
-    assert f"Answered by {', '.join(answers)} in Supporting analysis" in report
+    # Each answer is named with its title, which says what the quote shows.
+    assert all(item["title"] for item in items)
+    labels = "; ".join(f"{item['id']} — {item['title']}" for item in items if item["id"] in answers)
+    assert f"Answered by {labels}. Cited in Supporting analysis" in report
     assert all(f"[{eid}]" in report for eid in answers)
     assert "Found for follow-up ◆ F1" in report and "Answers follow-up ◆ F1." in report
     trace = read_json(runtime.run / "traceability.json")
