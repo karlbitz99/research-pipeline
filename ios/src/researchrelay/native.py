@@ -63,6 +63,7 @@ SUCCESS, NOT_FOUND = 0, -25300  # errSecSuccess, errSecItemNotFound
 LETTER, A4 = (612, 792), (595.28, 841.89)  # Paper sizes in points.
 LETTER_REGIONS = {"US", "CA", "MX", "CL", "CO", "PH", "VE", "GT", "CR", "PA", "PR", "DO", "SV"}
 MARGIN = 16 / 25.4 * 72  # The 16 mm side margin from @page in styles.css.
+FORM_SHEET = 2  # UIModalPresentationFormSheet
 
 
 class KeychainError(RuntimeError):
@@ -118,7 +119,7 @@ class Keychain:
 
 
 def value(owner, name: str):
-    """Read a property such as NSLocale.currentLocale or sheet.popoverPresentationController.
+    """Read a property such as NSLocale.currentLocale or controller.presentedViewController.
 
     Rubicon returns some properties as values and others as methods, depending on how the
     SDK declares them and on private subclasses, so accept either. For the same reason,
@@ -243,17 +244,14 @@ class Device:
     def present(self, path: Path) -> None:
         sheet = UIActivityViewController.alloc().initWithActivityItems(
             NSArray.arrayWithObject(NSURL.fileURLWithPath(str(path))), applicationActivities=None)
+        # From iOS 26 the share sheet is a popover by default, even on an iPhone. In this app the
+        # popover loses its anchor (sourceView reads back nil, however it is set) and opens
+        # squeezed into the bottom-right corner, sized for a landscape screen. As a form sheet it
+        # slides up from the bottom on an iPhone and sits in the middle on an iPad.
+        sheet.setModalPresentationStyle(FORM_SHEET)
         presenter = value(self.app.main_window._impl.native, "rootViewController")
         while value(presenter, "presentedViewController") is not None:
             presenter = value(presenter, "presentedViewController")
-        # The sheet is a popover on an iPad, and from iOS 26 on an iPhone too, so it needs a
-        # place to point at: the bottom middle of the page.
-        popover = value(sheet, "popoverPresentationController")
-        if popover is not None:
-            web = self.app.webview._impl.native
-            size = value(web, "bounds").size
-            popover.setSourceView(web)
-            popover.setSourceRect(CGRect(CGPoint(size.width / 2, size.height - 1), CGSize(1, 1)))
         presenter.presentViewController(sheet, animated=True, completion=None)
 
     def open_external(self, url: str) -> None:

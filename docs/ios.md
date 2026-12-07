@@ -5,7 +5,8 @@ dashboard is the same one the desktop serves, shown in a web view. Both offline 
 a network, and live research runs with your own Hugging Face and SerpApi keys, which the app keeps
 in the iPhone's Keychain. Runs are saved on the phone.
 
-You build and install the app yourself from a Mac. One script does it:
+You build and install the app yourself from a Mac. One script does it, and carries the keys in
+your `.env` into the app, so you don't have to type them on the phone:
 
 ```sh
 ios/scripts/build_app.sh                                        # the iOS Simulator
@@ -27,18 +28,20 @@ the script again to renew it. Your runs and keys are kept.
 - For an iPhone: a USB cable, an Apple ID (a free one works), and a bundle ID (see below).
 
 `build_app.sh` checks all of this first and lists anything that's missing, with the command or
-setting that fixes it. Nothing in the build needs API keys or makes paid calls. The first build
+setting that fixes it. The build needs no API keys and makes no paid calls; if the repository's
+`.env` has keys, they are carried into the app (see [API keys](#api-keys)). The first build
 takes several minutes, mostly to compile seven packages for iOS; later builds reuse them.
 
 ## Run it in the Simulator
 
 ```sh
-ios/scripts/build_app.sh                              # Briefcase asks which simulator
+ios/scripts/build_app.sh                              # a booted iPhone simulator, or the newest
 ios/scripts/build_app.sh --simulator "iPhone 17 Pro"  # or name one, or give its UDID
 ```
 
-The script builds the iOS wheels, creates the Briefcase project, builds it and starts the app. It
-then follows the app's log; press Ctrl-C to stop following. The app keeps running.
+The script builds the iOS wheels, creates the Briefcase project and builds it. It then installs
+the app over any earlier copy, so earlier runs stay, carries over the keys from `.env`, and
+starts the app. It follows the app's log; press Ctrl-C to stop following. The app keeps running.
 
 In the app, scroll to **Practice laps** and tap **Try demo**. It needs no keys.
 
@@ -76,7 +79,7 @@ ios/scripts/build_app.sh --device --bundle-id io.github.yourname
 ```
 
 The script finds the paired iPhone and your signing team, signs the app with Xcode's automatic
-signing, installs it and opens it. Add `--team TEAMID` if you belong to more than one team, and
+signing, installs it, carries over the keys from `.env` and opens it. Add `--team TEAMID` if you belong to more than one team, and
 `--device UDID` if more than one iPhone is paired (`xcrun devicectl list devices` lists them).
 
 The first time, iOS may refuse to open an app from a free account. On the iPhone, open
@@ -91,7 +94,8 @@ close Xcode and run the script again.
 
 An install signed with a free Apple account expires after 7 days, and the app then stops
 opening. Connect the phone and run the same command again. Installing over the app keeps its
-runs and keys; deleting the app deletes its runs. A paid
+runs and keys, and the keys in `.env` come across again, so a changed key reaches the phone.
+Deleting the app deletes its runs. A paid
 [Apple Developer Program](https://developer.apple.com/programs/) membership makes an install
 last a year and allows TestFlight.
 
@@ -99,9 +103,23 @@ last a year and allows TestFlight.
 
 ### API keys
 
-On the home screen, under the question box, tap **Add keys** and enter your Hugging Face token and
-SerpApi key. **Change keys** replaces or removes them later. While a stage runs, keys can't
-be changed.
+Keys reach the app in one of two ways.
+
+**From the Mac's `.env`, when you build or renew.** `build_app.sh` reads `HF_TOKEN` and
+`SERPAPI_API_KEY` from the repository's `.env`, the file `scripts/configure_keys.py` writes, and
+carries them over, replacing any keys the app already has. It prints only their names. A key that
+is blank or missing in `.env` leaves the app's key as it is. `--env-file PATH` reads another
+file, and `--no-keys` leaves the app's keys alone.
+
+The values go into a temporary file that only you can read, which is copied over USB (or, for the
+Simulator, on the Mac) into the app's own data container as `Library/keys-import.json`, never into
+the app bundle, and then deleted from the Mac. The Files app never shows `Library`. At launch, and
+whenever it returns to the screen with no stage running, the app saves the keys in its Keychain
+and deletes the file, even if the file is unusable.
+
+**Typed in the app**, for a phone built without a `.env`. On the home screen, under the question
+box, tap **Add keys** and enter your Hugging Face token and SerpApi key. **Change keys** replaces
+or removes them later. While a stage runs, keys can't be changed.
 
 ![The key dialog in the iOS simulator](images/ios-simulator-keys.png)
 
@@ -110,9 +128,9 @@ be changed.
   been unlocked after a restart, so a stage can finish in the background.
 - At launch the app copies saved keys into its own process environment, where the pipeline reads
   them, before the dashboard starts. Removing a key deletes it from both.
-- Keys are never written to `runs/`, logs, recordings or a bundled `.env`. The dashboard only
-  reports whether each key is set. The app sends them only to Hugging Face and SerpApi, and only
-  for live research.
+- Keys are never in the app bundle, `runs/`, logs or recordings, and no build setting or
+  `Info.plist` entry holds them. The dashboard only reports whether each key is set. The app sends
+  them only to Hugging Face and SerpApi, and only for live research.
 - Live research uses your own accounts and may cost money.
 
 Key entry exists only in the app. The desktop dashboard still reads keys from `.env` and shows no
@@ -123,7 +141,8 @@ app they have the same loopback-only, session-token and Origin checks as every o
 
 **Save as PDF** lays out the report with the same print styles the desktop uses (only the report,
 in dark ink on white, with page breaks), on A4 or US Letter paper depending on the phone's region.
-It then opens the share sheet, where **Save to Files**, Mail or AirDrop can take it.
+It then opens the share sheet, which slides up from the bottom, where **Save to Files**, Mail or
+AirDrop can take it.
 **Download Markdown** and the dashboard's other downloads open the share sheet too, because a web
 view can't save files.
 
@@ -165,16 +184,18 @@ CLAUDE.md).
 | Where | What | Result |
 | --- | --- | --- |
 | iPhone 17 Pro simulator, iOS 26.5 | `build_app.sh` for the Simulator; app icon and launch screen | pass |
+| | Keys carried from a `.env` (dummy values): only names printed, saved in the Keychain at launch, the file deleted, both keys shown as set | pass |
 | | `urban-trees` demo, all six gates, also after a pause and after **Retry execution**: report byte-identical to the desktop (`architecture` was checked the same way in the first trial) | pass |
 | | Keys saved, reloaded after a relaunch and removed; no key form on the desktop | pass |
 | | The keyboard leaves the focused field visible | pass |
 | | HTTPS with certificate checks, through httpx and the stdlib `ssl` module | pass |
-| | Save as PDF (4 Letter pages with the print layout) and Download Markdown, then Save to Files | pass |
+| | Save as PDF (4 Letter pages with the print layout) and Download Markdown, then Save to Files; the share sheet slides up from the bottom | pass |
 | | Source links open in Safari | pass |
 | | App in the background during a stage; paused for 20 s; closed by iOS after 60 s, then **Retry execution**; network socket closed while away | pass |
 | iPhone 14 Pro, iOS 27.2.1 | `build_app.sh --device`: signed, installed and opened; the app set up its workspace | pass |
 | | HTTPS with certificate checks (`RELAY_TLS_CHECK=1`), through httpx and the stdlib `ssl` module | pass |
-| | A demo, Save as PDF and the share sheet | not yet checked |
+| | `urban-trees` demo: report byte-identical to the desktop; Save as PDF made the PDF | pass |
+| | Share sheet before the form-sheet fix: squeezed into the bottom-right corner, as in the Simulator | fixed since |
 
 The Simulator didn't pause the app in the background, so the pause was made by stopping the
 app's process with `SIGSTOP` and resuming it with `SIGCONT`. After a 60-second stop the Simulator
@@ -194,7 +215,7 @@ switched on by an environment variable and reports to the app's log, never to a 
 In the Simulator, prefix the variable with `SIMCTL_CHILD_` and read the log:
 
 ```sh
-SIMCTL_CHILD_RELAY_TLS_CHECK=1 xcrun simctl launch --terminate-running-process booted com.example.researchrelay
+SIMCTL_CHILD_RELAY_TLS_CHECK=1 xcrun simctl launch --terminate-running-process booted io.github.yourname.researchrelay
 xcrun simctl spawn booted log show --last 2m --style compact --predicate 'process == "Research Relay"' | grep Python
 ```
 
@@ -215,7 +236,8 @@ stays in Python.
 
 - `ios/src/researchrelay/app.py` copies `IDENTITY.md`, `CONTEXT.md`, `stages/`, `references/` and
   `fixtures/` from the read-only bundle into `Documents/ResearchRelay/` at each launch, leaving
-  `runs/` alone. It loads the saved keys, starts the dashboard from `dashboard/server.py` on
+  `runs/` alone. It takes in any keys from the Mac (`keyimport.py`, which has no iOS imports so
+  the desktop tests run it), loads the saved keys, starts the dashboard from `dashboard/server.py` on
   `127.0.0.1` in a background thread, and shows it in the web view. Links that leave the
   dashboard go to Safari.
 - `ServerKeeper` in the same file checks the listening socket each time the app returns to the
@@ -252,12 +274,16 @@ after thinning and compression; that has not been measured.
   `NSLocale.currentLocale` and properties of some private subclasses come back as methods.
   Assigning to a property rubicon does not recognise only sets a Python attribute and changes
   nothing. `native.py` reads properties with `value()`, which accepts either, and sets them with
-  explicit setters such as `setSourceView`.
-- **The share sheet in the Simulator.** From iOS 26 the share sheet is a popover on an iPhone too,
-  so the app anchors it to the bottom middle of the page. In the iOS 26.5 Simulator it still opens
-  as a narrow panel in the bottom-right corner, whatever the anchor, and Apple's own
-  `UIDocumentInteractionController` does the same in this app. It works (Save to Files saves the
-  file). Its look on a real iPhone has not been checked yet.
+  explicit setters such as `setModalPresentationStyle`.
+- **The share sheet is a form sheet.** From iOS 26 the share sheet is a popover by default, even on
+  an iPhone. In this app the popover loses its anchor (its `sourceView` reads back nil however it
+  is set) and opens squeezed into the bottom-right corner, laid out for a landscape screen, on the
+  Simulator and on an iPhone alike. Presented as a form sheet, it slides up from the bottom on an
+  iPhone and would sit in the middle on an iPad.
+- **`briefcase run` is not used for the Simulator.** It deletes the app, with its runs, before
+  installing, and launches it before a key file could be copied in. `build_app.sh` runs
+  `briefcase build`, then installs and launches with `simctl` and follows the log with the same
+  filter Briefcase uses.
 
 ## Building the compiled packages
 
@@ -340,8 +366,7 @@ iOS wheels; for pydantic-core that is
 
 ## Remaining work
 
-- **A physical iPhone.** Run a demo and look at the share sheet on a real phone, then a first
-  live run. Installing and the HTTPS check already work there.
+- **A first live run on the phone.** Installing, the HTTPS check and the demo already work there.
 - **Contracts in Files.** The Files app also shows the copied contracts. Moving them to
   `Library/Application Support` would need the engine to accept a contracts root separate from the
   runs root.

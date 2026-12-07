@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build Research Relay and start it in the iOS Simulator or on an iPhone. See docs/ios.md.
 #
-#   ios/scripts/build_app.sh                                  # the default simulator
+#   ios/scripts/build_app.sh                                  # a booted or the newest iPhone simulator
 #   ios/scripts/build_app.sh --simulator "iPhone 17 Pro"      # a simulator by name or UDID
 #   ios/scripts/build_app.sh --device --bundle-id io.github.yourname
 #   ios/scripts/build_app.sh --device 00008120-... --bundle-id io.github.yourname
@@ -10,9 +10,12 @@
 # name plus ".researchrelay". It is required for an iPhone, because Apple ties each ID to one
 # developer account; the simulator accepts the placeholder com.example.
 # --team (or RELAY_TEAM) picks the signing team when you have more than one.
+# HF_TOKEN and SERPAPI_API_KEY from the repository's .env go to the app's Keychain, so nobody has
+# to type them on the phone. They never enter the app bundle or a log. --env-file names another
+# .env; --no-keys leaves the app's keys as they are.
 #
-# Nothing here needs API keys or makes paid calls. The first run compiles the dependencies
-# (about five minutes); later runs reuse them.
+# Nothing here makes paid calls. The first run compiles the dependencies (about five minutes);
+# later runs reuse them.
 set -euo pipefail
 
 IOS=${0:A:h:h}
@@ -23,13 +26,16 @@ APP=researchrelay
 XCODE=$IOS/build/$APP/ios/xcode
 
 target=simulator device="" bundle=${RELAY_BUNDLE_ID:-} team=${RELAY_TEAM:-}
+carry_keys=1 env_file=$REPO/.env env_named=0
 while (( $# )); do
   case $1 in
     --simulator) target=simulator; [[ ${2:-} != --* && -n ${2:-} ]] && { device=$2; shift; } ;;
     --device) target=device; [[ ${2:-} != --* && -n ${2:-} ]] && { device=$2; shift; } ;;
     --bundle-id) bundle=${2:?--bundle-id needs a value}; shift ;;
     --team) team=${2:?--team needs a value}; shift ;;
-    -h|--help) sed -n '2,15p' $0 | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --env-file) env_file=${2:?--env-file needs a path}; env_named=1; shift ;;
+    --no-keys) carry_keys=0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' $0; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)"; exit 2 ;;
   esac
   shift
@@ -68,10 +74,37 @@ if [[ $target == device ]]; then
     missing+=("A signing certificate: in Xcode, Settings > Accounts, add your Apple ID and choose Manage Certificates > + > Apple Development")
   fi
 fi
+if (( carry_keys && env_named )) && [[ ! -f $env_file ]]; then
+  missing+=("The .env file $env_file, or leave out --env-file")
+fi
 if (( ${#missing} )); then
   echo "Before building, set up:"; printf '  - %s\n' "${missing[@]}"; exit 1
 fi
 bundle=${bundle:-com.example}
+
+# A private folder for scratch files, the key file among them, removed however the script ends.
+scratch=$(mktemp -d)
+trap 'rm -rf -- $scratch' EXIT
+trap 'exit 130' INT TERM
+keys_file=$scratch/keys-import.json keys=""
+
+# --- Keys from .env ------------------------------------------------------------------------
+# env_keys.py reads only the two keys and writes them to the private file; the caller copies it
+# into the app's data container (never the bundle) and deletes it. Values are never printed or
+# put on a command line; never turn on shell tracing in this script.
+prepare_keys() {
+  (( carry_keys )) || { echo "Keys not carried over (--no-keys)."; return 0; }
+  if [[ ! -f $env_file ]]; then
+    echo "No .env at $env_file, so no keys were carried over. Add them in the app instead."
+    return 0
+  fi
+  (umask 077; : > $keys_file)
+  keys=$(uv run --no-project --python $PYTHON python $IOS/scripts/env_keys.py $env_file $keys_file)
+  if [[ -z $keys ]]; then
+    rm -f -- $keys_file
+    echo "No HF_TOKEN or SERPAPI_API_KEY in $env_file, so no keys were carried over."
+  fi
+}
 
 # --- Wheels, icons and the Briefcase project ------------------------------------------------
 $IOS/scripts/build_wheels.sh
@@ -96,16 +129,49 @@ fi
 
 if [[ $target == simulator ]]; then
   briefcase build iOS
-  run=(run iOS)
-  [[ -n $device ]] && run+=(-d "$device")  # Without one, Briefcase asks which simulator.
-  echo "Starting the app in the Simulator. Press Ctrl-C to stop following its log."
-  briefcase $run
+  # Installed here rather than with `briefcase run`, which deletes the app (and its runs) first
+  # and launches it before a key file could be copied in.
+  xcrun simctl list devices available --json > $scratch/simulators.json
+  pick=$(uv run --no-project --python $PYTHON python -c '
+import json, sys
+wanted, found = sys.argv[2], []
+for runtime, devices in json.load(open(sys.argv[1]))["devices"].items():
+    if ".SimRuntime.iOS-" in runtime:
+        version = tuple(int(part) for part in runtime.rsplit("iOS-", 1)[1].split("-"))
+        found += [(d["state"] == "Booted", version, d["name"], d["udid"]) for d in devices]
+chosen = [f for f in found if wanted in (f[2], f[3])] if wanted else \
+         [f for f in found if f[2].startswith("iPhone")]
+if not chosen:
+    sys.exit(f"No available simulator called {wanted}." if wanted else
+             "No iPhone simulator is available. Add one in Xcode > Window > Devices and Simulators.")
+best = max(chosen, key=lambda f: (f[0], f[1]))  # A booted one first, then the newest iOS.
+print(best[3], best[2])
+' $scratch/simulators.json "$device")
+  udid=${pick%% *}
+  echo "Using the ${pick#* } simulator ($udid). Pick another with --simulator NAME."
+  xcrun simctl boot $udid 2>/dev/null || true  # Fails harmlessly if it is already booted.
+  open -a Simulator --args -CurrentDeviceUDID $udid
+  xcrun simctl bootstatus $udid -b >/dev/null
+  xcrun simctl install $udid "$XCODE/build/Debug-iphonesimulator/Research Relay.app"
+  prepare_keys
+  if [[ -n $keys ]]; then
+    container=$(xcrun simctl get_app_container $udid $bundle.$APP data)
+    mkdir -p $container/Library
+    cp -p -- $keys_file $container/Library/keys-import.json && echo "Keys carried over: $keys"
+    rm -f -- $keys_file
+  fi
+  xcrun simctl launch --terminate-running-process $udid $bundle.$APP >/dev/null
+  echo "Research Relay is running in the Simulator. Following its log; press Ctrl-C to stop."
+  # The predicate Briefcase uses: the app's own messages and Python's.
+  xcrun simctl spawn $udid log stream --style compact --predicate \
+    'senderImagePath ENDSWITH "/Research Relay" OR (processImagePath ENDSWITH "/Research Relay"
+     AND (senderImagePath ENDSWITH "-iphonesimulator.so" OR senderImagePath ENDSWITH "/Python"
+     OR senderImagePath ENDSWITH "-iphonesimulator.dylib"
+     OR senderImagePath ENDSWITH "_ctypes.framework/_ctypes"))'
   exit
 fi
 
 # --- iPhone: Briefcase 0.4.7 cannot sign for or install on a device, so use Xcode's tools ---
-scratch=$(mktemp -d)
-trap 'rm -rf -- $scratch' EXIT
 xcrun devicectl list devices --json-output $scratch/devices.json >/dev/null 2>&1 || true
 pick=$(uv run --no-project --python $PYTHON python -c '
 import json, sys
@@ -168,8 +234,22 @@ xcodebuild -project "$XCODE/Research Relay.xcodeproj" -scheme "Research Relay" \
   }
 xcrun devicectl device install app --device $core_id \
   "$derived/Build/Products/Debug-iphoneos/Research Relay.app"
+prepare_keys
+if [[ -n $keys ]]; then
+  # Over USB into the app's own data container. The app moves them to the Keychain at launch.
+  if xcrun devicectl device copy to --device $core_id --domain-type appDataContainer \
+      --domain-identifier $bundle.$APP --source $keys_file \
+      --destination Library/keys-import.json --quiet >/dev/null 2>&1; then
+    echo "Keys carried over: $keys"
+  else
+    echo "The keys could not be copied to the iPhone. Add them in the app instead."
+  fi
+  rm -f -- $keys_file
+fi
 if ! xcrun devicectl device process launch --device $core_id $bundle.$APP; then
-  echo "Installed. If iOS refused to open it, trust your certificate on the iPhone:"
+  echo "Installed, but the app did not open. Unlock the iPhone and open Research Relay yourself;"
+  [[ -n $keys ]] && echo "it takes in the keys when it opens."
+  echo "If iOS still refuses to open it, trust your certificate on the iPhone:"
   echo "  Settings > General > VPN & Device Management > Apple Development > Trust"
   exit 1
 fi
