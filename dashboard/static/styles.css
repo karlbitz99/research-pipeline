@@ -391,6 +391,8 @@ blockquote { margin: 0; padding: var(--space-3) var(--space-4); border-left: 4px
 .claim-pair h3 { font-size: 1.0625rem; font-weight: 600; line-height: 1.5; text-wrap: pretty; }
 .claim-pair p { font-size: var(--text-sm); color: var(--muted); }
 .part-label { font-size: var(--text-xs); font-weight: 650; color: var(--muted); }
+.evidence-title { display: grid; gap: var(--space-1); }
+.evidence-title h3 { font-size: 1.1875rem; font-weight: 650; line-height: 1.4; text-wrap: balance; }
 .file-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .file-button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 11px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--sunken); color: var(--muted); font-size: .8125rem; text-align: left; overflow-wrap: anywhere; }
 .file-button:hover { color: var(--ink); border-color: var(--line-strong); }

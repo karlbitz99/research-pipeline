@@ -1055,7 +1055,9 @@ class Dashboard:
             view = run / "04_evidence/evidence.md"
             old_view = view.read_bytes() if view.exists() else None
             try:
-                write_json(path, restored)
+                # Only the fields the saved records have: an older runtime rejects newer ones, such
+                # as an evidence title before schema 9.
+                write_json(path, restored.model_dump(mode="json", exclude_unset=True))
                 runtime.validate("04_evidence")
                 runtime.render_stage("04_evidence")
             except Exception:

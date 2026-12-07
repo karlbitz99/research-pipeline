@@ -99,7 +99,8 @@ class FixtureClient:
                 if passage:
                     # A quote from a source a follow-up search found answers that follow-up.
                     items.append({
-                        "passage_id": passage, "claim": fact["claim"], "kind": fact["kind"],
+                        "passage_id": passage, "title": fact["title"], "claim": fact["claim"],
+                        "kind": fact["kind"],
                         "explanation": "Scripted teaching interpretation; requires human review.",
                         "answers": group.get("found_for", []),
                     })
@@ -113,6 +114,7 @@ class FixtureClient:
                         and group["source_id"] not in used):
                     items.append({
                         "passage_id": group["passages"][0][0], "kind": "supported",
+                        "title": "A synthetic teaching passage from a source the reviewer picked",
                         "claim": "A source the reviewer picked adds this synthetic teaching passage.",
                         "explanation": "Scripted teaching interpretation; requires human review.",
                         "answers": group.get("found_for", []),

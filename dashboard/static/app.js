@@ -873,6 +873,8 @@ function renderPanel() {
       const check = validation?.items.find(record => record.id === item.id);
       return el("article", {class: "evidence-card", id: item.id},
         el("div", {class: "pills"}, pill(item.id, check?.valid === false ? "red" : "teal"), pill(item.kind), ...(item.answers || []).map(id => followTag(id, "Answers ")), sourceOf(item.source_id)?.reviewer_pick && pill("Your pick", "blue"), check && pill(check.valid ? "Quote found in source · claim not checked" : "Citation correction required", check.valid ? "" : "red")),
+        // Schema 9: what the quote shows, in plain English. Older records show the ID alone.
+        item.title && el("div", {class: "evidence-title"}, el("span", {class: "part-label"}, "Title · a summary, not a quote"), el("h3", {}, item.title)),
         el("div", {class: "claim-pair"},
           el("div", {}, el("span", {class: "part-label"}, "Claim"), el("h3", {}, item.claim), item.explanation && el("p", {}, item.explanation)),
           el("div", {}, el("span", {class: "part-label"}, "Quote from the source"), el("blockquote", {}, item.excerpt),
@@ -1039,7 +1041,8 @@ function openCitation(id, traceability = readingView().traceability) {
   const dialog = $("#citation-inspector"), source = item.source;
   dialog.replaceChildren(el("div", {class: "dialog-heading"}, el("span", {class: "eyebrow"}, "Claim → excerpt → source"),
     button("Close", () => dialog.close(), "button small")),
-    el("h2", {id: "citation-title"}, `Evidence ${id}`),
+    el("h2", {id: "citation-title"}, item.title ? `${id} — ${item.title}` : `Evidence ${id}`),
+    item.title && el("p", {class: "muted"}, "The title is a summary of what the quote shows, not a quote."),
     el("p", {}, item.claim || "Missing evidence record"),
     el("div", {class: "pills"}, pill(item.kind || "unknown"), ...(item.answers || []).map(fid => followTag(fid, "Answers ")), pill(item.valid ? "Quote found in source · claim not checked" : "Citation needs review", item.valid ? "" : "red")),
     el("h3", {}, "Supporting excerpt"), el("blockquote", {class: "citation-excerpt"}, item.excerpt || "No excerpt available."),
@@ -1071,8 +1074,12 @@ function reportSources(trace) {
     ...trace.sources.map(source => el("article", {class: "source-card"}, el("h3", {}, externalLink(source.title, source.location)),
       el("p", {class: "mono"}, source.id), foundFor(source).length > 0 && el("div", {class: "pills"}, ...foundFor(source).map(id => followTag(id, "Found for "))),
       el("p", {}, plain(source.note) || "Source text processed."),
-      el("div", {class: "action-row"}, ...source.evidence_ids.map(id => button(id, () => openCitation(id), "button small"))))));
+      el("div", {class: "action-row"}, ...source.evidence_ids.map(id => button(evidenceLabel(id, trace), () => openCitation(id), "button small", false, id))))));
 }
+// Schema 9 gives each evidence record a plain-English title: "E3 — what it shows". Older
+// records have none and show the ID alone.
+const evidenceTitle = (id, traceability) => traceability?.items.find(record => record.id === id)?.title || "";
+const evidenceLabel = (id, traceability) => evidenceTitle(id, traceability) ? `${id} — ${evidenceTitle(id, traceability)}` : id;
 function renderArtifact(panel) {
   const files = tab === "report" ? [] : current.files.filter(file => file.path.startsWith(current.stages[stageIndex].id + "/"));
   const nodes = [files.length > 0 && el("div", {class: "file-list"}, ...files.map(file => {
@@ -1169,12 +1176,13 @@ function evidenceForm(data, passages) {
   return {node: el("div", {class: "record-form"}, list,
     passages.length > 0 && button([icon("plus"), "Add a record"], () => {
       const id = `E${Math.max(highest, ...records.map(record => Number(record.id.slice(1)))) + 1}`;
-      const record = add({id, claim: "", source_id: "", segment_id: "", excerpt: "", kind: "supported", explanation: ""}, true);
+      // Schema 9 records carry a title; an older runtime would refuse the field.
+      const record = add({id, ...(current.manifest.schema_version >= 9 ? {title: ""} : {}), claim: "", source_id: "", segment_id: "", excerpt: "", kind: "supported", explanation: ""}, true);
       markDirty(); record.node.querySelector("textarea").focus();
     }, "button"), gaps.node, followups.node, released?.node),
     content: () => {
-      const items = records.map(record => record.read()).filter(Boolean), unfinished = items.find(item => !item.claim.trim() || !item.excerpt.trim());
-      if (unfinished) throw new Error(`${unfinished.id} needs a claim and a quote. Fill them in, or remove the record.`);
+      const items = records.map(record => record.read()).filter(Boolean), unfinished = items.find(item => !item.claim.trim() || !item.excerpt.trim() || "title" in item && !item.title.trim());
+      if (unfinished) throw new Error(`${unfinished.id} needs ${"title" in unfinished ? "a title, a claim" : "a claim"} and a quote. Fill them in, or remove the record.`);
       return json({...data, items, gaps: gaps.read(), followup_queries: followups.read(), ...(released ? {released_picks: released.read()} : {})});
     }};
 }
@@ -1210,6 +1218,11 @@ function evidenceRecord(item, passages, isNew) {
     return {input, node: el("div", {}, el("label", {for: `${id}-${field}`}, label), input)};
   };
   const claim = area("claim", "Claim", 4), quote = area("excerpt", "Quote from the source", 4, "quote-field"), note = area("explanation", "Why it fits (optional)", 2);
+  // Schema 9: one line in plain English saying what the quote shows. Python checks it on save.
+  const titleInput = "title" in item && el("input", {type: "text", id: `${id}-title`, maxlength: 120, "aria-describedby": `${id}-title-hint`, oninput: () => { value.title = titleInput.value; markDirty(); }});
+  if (titleInput) titleInput.value = item.title;
+  const title = titleInput && el("div", {}, el("label", {for: `${id}-title`}, "Title"), titleInput,
+    el("p", {class: "field-hint", id: `${id}-title-hint`}, "About 12 words saying what the quote shows. It’s a summary in plain English, not a quote, and it appears with the ID in the report."));
   const origin = el("p", {class: "field-hint"}), where = () => { origin.textContent = value.source_id ? `${sourceName(value.source_id)} (${value.segment_id}). The quote must match the source word for word.` : "Choose a passage below."; };
   where();
   const kind = el("select", {id: `${id}-kind`, onchange: () => { value.kind = kind.value; markDirty(); }}, ...[["supported", "Supported by the quote"], ["inference", "Inferred from the quote"], ["conflict", "Conflicts with other evidence"]].map(([name, label]) => el("option", {value: name}, label)));
@@ -1237,7 +1250,7 @@ function evidenceRecord(item, passages, isNew) {
       box.checked = (item.answers || []).includes(follow.id);
       return el("label", {for: box.id}, box, mark(follow.id), el("strong", {}, follow.id), el("span", {}, follow.question));
     }));
-  const body = el("div", {class: "record-form"}, el("div", {class: "claim-pair"}, claim.node, el("div", {}, quote.node, origin)), passages.length > 0 && picker,
+  const body = el("div", {class: "record-form"}, title, el("div", {class: "claim-pair"}, claim.node, el("div", {}, quote.node, origin)), passages.length > 0 && picker,
     el("div", {class: "form-row"}, el("div", {}, el("label", {for: `${id}-kind`}, "How the claim relates"), kind), note.node), answering);
   const toggle = button("Remove", () => {
     removed = !removed; body.hidden = removed; node.classList.toggle("removed", removed);
@@ -1386,6 +1399,8 @@ async function runAction(action, stage, options = {}) {
 function inline(text, view = readingView()) {
   const container = el("span"), words = value => document.createTextNode(value.replace(/\\([\\`*_{}[\]<>#!|])/g, "$1"));
   const regex = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\[(E[1-9]\d*)\]|[◆▲■●★⬢] (?:\*\*)?(F[1-9]\d*)(?:\*\*)?/g;
+  // A citation marker shows its evidence title on hover; selecting it opens the record.
+  const titled = (node, id) => { if (evidenceTitle(id, view.traceability)) node.title = evidenceLabel(id, view.traceability); return node; };
   let previous = 0, match;
   while ((match = regex.exec(text))) {
     container.append(words(text.slice(previous, match.index)));
@@ -1400,7 +1415,7 @@ function inline(text, view = readingView()) {
           fragment = decodeURIComponent(resolved.hash.slice(1));
         } catch { relative = ""; }
         if (artifact?.path === "report.md" && relative === "04_evidence/evidence.md" && /^e[1-9]\d*$/i.test(fragment)) {
-          container.append(button(match[1], () => openCitation(fragment.toUpperCase()), "artifact-link"));
+          container.append(titled(button(match[1], () => openCitation(fragment.toUpperCase()), "artifact-link"), fragment.toUpperCase()));
         } else if (relative === view.path && fragment) {
           container.append(button(match[1], () => document.getElementById(fragment)?.scrollIntoView({block: "center"}), "artifact-link"));
         } else if (relative === "report.md" && artifact?.revision && reportVersion === "revised") {
@@ -1413,7 +1428,7 @@ function inline(text, view = readingView()) {
       }
     } else if (match[5]) { // Draft markers become links only in the exported report.
       const id = match[5], known = view.path === "05_draft/draft.md" && view.traceability?.items.some(item => item.id === id);
-      container.append(known ? button(match[0], () => openCitation(id, view.traceability), "artifact-link") : document.createTextNode(match[0]));
+      container.append(known ? titled(button(match[0], () => openCitation(id, view.traceability), "artifact-link"), id) : document.createTextNode(match[0]));
     } else if (match[6]) container.append(followTag(match[6]));
     else container.append(el(match[3] ? "strong" : "code", {}, match[3] || match[4]));
     previous = regex.lastIndex;

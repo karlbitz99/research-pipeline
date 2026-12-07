@@ -14,6 +14,10 @@ BASE_QUESTIONS = 3
 # Evidence picks quotes for each research question and Draft writes about each, so their replies
 # grow with the questions. Scope writes the questions; Verify reviews the draft as a whole.
 SCALED_STAGES = ("04_evidence", "05_draft")
+# Each evidence record has a short plain-English title saying what its quote shows. It is the
+# model's summary, approved at review, never a quotation: no exact-excerpt check applies to it.
+TITLE_WORDS = 16
+TITLE_CHARS = 120
 
 
 class Record(BaseModel):
@@ -171,6 +175,8 @@ class Documents(Record):
 
 class EvidenceItem(Record):
     id: str = Field(pattern=r"^E[1-9][0-9]*$")
+    # From schema 9; Python checks it at approval. Older records have none and show the ID alone.
+    title: str = ""
     claim: str = Field(min_length=1)
     source_id: str
     segment_id: str
@@ -233,6 +239,8 @@ class PassageGroups(Record):
 
 class EvidenceSelection(Record):
     passage_id: str
+    # What the passage shows, in the model's own words. Python checks it and stores it.
+    title: str = Field(max_length=TITLE_CHARS)
     claim: str = Field(min_length=1, max_length=1200)
     kind: Literal["supported", "inference", "conflict"]
     explanation: str = Field(max_length=1600)

@@ -650,6 +650,7 @@ def releasing_model(client, pick_id, first=None):
         groups = artifacts_from_messages(request["messages"])["04_evidence/passages.json"]["sources"]
         other = next(group for group in groups if not group["reviewer_pick"])
         reply = {"new_items": [{"passage_id": other["passages"][0][0], "kind": "supported",
+                                "title": "Inspectable context helps a reviewer check the work",
                                 "claim": "Inspectable context helps a reviewer.", "explanation": "",
                                 "answers": []}],
                  "gaps": [], "followup_queries": [],
@@ -689,6 +690,7 @@ def test_a_non_answer_is_asked_again_and_a_pick_with_nothing_usable_is_released(
     def non_answer(groups):
         pick = next(group for group in groups if group["source_id"] == pick_id)
         return {"new_items": [{"passage_id": pick["passages"][0][0], "kind": "inference",
+                               "title": "What the reviewer's pick says about the question",
                                "claim": "No relevant information on the question was found in "
                                         "this collection.", "explanation": "", "answers": []}],
                 "gaps": [], "followup_queries": []}

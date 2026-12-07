@@ -70,7 +70,8 @@ def test_long_sources_fill_the_prompt_without_exceeding_it_even_in_a_followup(wo
     path = runtime.run / "04_evidence/evidence.json"
     cited = index[-6:]
     write_json(path, {"items": [{
-        "id": f"E{i + 1}", "claim": "A reviewed claim.", "kind": "supported", "explanation": "x" * 800,
+        "id": f"E{i + 1}", "title": "A reviewed finding from a long source",
+        "claim": "A reviewed claim.", "kind": "supported", "explanation": "x" * 800,
         "source_id": p["source_id"], "segment_id": p["segment_id"], "excerpt": p["text"],
     } for i, p in enumerate(cited)], "gaps": [], "followup_queries": ["one query", "two query"]})
     runtime.execute(resume=True)

@@ -205,6 +205,16 @@ its records and IDs, and appends additional interpretations. Each new selection 
 `answers` the follow-up questions it helps answer; Python rejects unknown IDs, and the
 reviewer can correct them. Explicit reruns create a new generation and may regenerate Evidence.
 
+From schema 9 each selection also has a `title`: one line of plain English, about 12 words,
+saying what the passage shows. Python stores it on the record next to the ID and quote it
+assigned, and shows it as "E3 — title". The title is the model's summary, not a quotation, so
+no exact-excerpt check applies to it. Python checks it at selection and again at approval: it
+must be non-empty, one line of at most 16 words and 120 characters, not only an identifier, not
+the quote copied whole, and not a non-answer (the same `NON_ANSWER` rule as the claim). A
+reviewer can correct it in `evidence.json`; the approved wording reaches `evidence.md`, the
+report, and `traceability.json`, and a follow-up carries it forward unchanged. Records from
+earlier runs have no title, and every view shows their ID alone.
+
 Draft inference returns `ReportComposition`, with separate main-claim, supporting-paragraph,
 conclusion, disagreement, and limitation fields. Every factual paragraph field names approved
 evidence IDs. Python owns Markdown layout, references, exact quotation trails, original URLs,

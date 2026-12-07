@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import importlib.util
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -323,9 +324,9 @@ def test_failed_evidence_generation_cannot_reopen_as_a_review(dashboard, monkeyp
     assert dashboard.manifest(run_id).status == "failed"
 
 
-def followup_with_reviewed_evidence(app):
+def followup_with_reviewed_evidence(app, run_id=None):
     """Reach a real second Evidence pass after an explicit first-pass edit."""
-    run_id = start(app)
+    run_id = run_id or start(app)
     for _ in range(3):
         action(app, run_id, "approve")
     artifact = app.artifact(run_id, "04_evidence/evidence.json")
@@ -440,6 +441,71 @@ def test_restore_approved_records_after_followup_preserves_history_and_replay(da
     assert replayed["status"] == "finished", replayed
     assert dashboard.artifact(replayed["target_run_id"], "report.md")["content"] == dashboard.artifact(run_id, "report.md")["content"]
     assert dashboard.manifest(replayed["target_run_id"]).usage.external_requests == 0
+
+
+def test_a_run_from_before_evidence_titles_still_renders_and_restores(dashboard):
+    import importlib
+
+    from research_pipeline.compat import legacy_module
+    models = importlib.import_module("research_pipeline.legacy.v8.models")
+    question = json.loads((dashboard.root / "fixtures/architecture.json").read_text())["question"]
+    run = legacy_module("v8").make_run(dashboard.root, models.ResearchBrief(question=question),
+                                       "demo", models.Settings(), fixture="architecture")
+    server.Runtime(dashboard.root, run).execute()
+    run_id, approved = followup_with_reviewed_evidence(dashboard, run.name)
+    assert dashboard.manifest(run_id).schema_version == 8
+    assert approved["items"] and not any("title" in item for item in approved["items"])
+    data = dashboard.detail(run_id)
+    assert data["evidence_validation"]["issues"] == []
+    assert not any("title" in item for item in data["summary"]["evidence"]["items"])
+    # Restoring writes back only the fields the records had, or schema 8 would refuse the file.
+    path = run / "04_evidence/evidence.json"
+    candidate = json.loads(path.read_text())
+    candidate["items"][0]["excerpt"] += " [invalid follow-up quotation]"
+    write_json(path, candidate)
+    data = dashboard.detail(run_id)
+    result = dashboard.act(run_id, server.Action(
+        action="restore_evidence", expected_review=data["review_token"],
+        expected_evidence=data["reviewed_evidence"]["current_sha256"]))
+    assert wait_job(dashboard, result["job"])["status"] == "finished"
+    assert json.loads(path.read_text())["items"] == approved["items"]
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    # The report and its trace show each record by its ID alone.
+    report = dashboard.artifact(run_id, "report.md")
+    trail = report["content"].split("## Evidence trail", 1)[1]
+    headings = [line for line in trail.splitlines() if line.startswith("### ")]
+    assert headings and all(re.fullmatch(r"### E[1-9][0-9]*", line) for line in headings)
+    trace = report["traceability"]
+    assert trace["issues"] == [] and trace["items"]
+    assert all(item["title"] == "" for item in trace["items"])
+
+
+def test_a_reviewers_edited_title_is_saved_and_shown(dashboard):
+    run_id = start(dashboard)
+    for _ in range(3):
+        action(dashboard, run_id, "approve")
+    artifact = dashboard.artifact(run_id, "04_evidence/evidence.json")
+    evidence = json.loads(artifact["content"])
+    assert all(item["title"] for item in evidence["items"])
+    evidence["items"][0]["title"] = "A reviewer's plainer title for the first quote"
+    artifact = dashboard.edit(run_id, server.EditArtifact(
+        path=artifact["path"], content=json.dumps(evidence), expected_sha256=artifact["sha256"]))
+    data = dashboard.detail(run_id)
+    assert data["summary"]["evidence"]["items"][0]["title"] == evidence["items"][0]["title"]
+    view = dashboard.artifact(run_id, "04_evidence/evidence.md")["content"]
+    assert "not a quote): A reviewer's plainer title for the first quote" in view
+    # A save that drops a title is refused, and the saved handoff is left as it was.
+    evidence["items"][1]["title"] = " "
+    with pytest.raises(PipelineError, match="E2 needs a title"):
+        dashboard.edit(run_id, server.EditArtifact(
+            path=artifact["path"], content=json.dumps(evidence), expected_sha256=artifact["sha256"]))
+    assert dashboard.artifact(run_id, "04_evidence/evidence.json")["sha256"] == artifact["sha256"]
+    while dashboard.manifest(run_id).status != "complete":
+        assert action(dashboard, run_id, "approve")["status"] == "finished"
+    report = dashboard.artifact(run_id, "report.md")
+    assert "### E1 — A reviewer's plainer title for the first quote" in report["content"]
+    assert report["traceability"]["items"][0]["title"] == evidence["items"][0]["title"]
 
 
 def test_restore_rejects_changed_candidates_without_mutation(dashboard):

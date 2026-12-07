@@ -270,3 +270,35 @@ one rejection is when a reply most often breaks that rule.
 
 The schema-7 runtime and contracts are bundled byte for byte as `legacy/v7`; new runs are
 schema 8. The run that prompted this was made with the schema-6 runtime and keeps it.
+
+## Evidence records get plain-English titles, 7 December 2026
+
+A reviewer reading E1, E2 … E8 in the report or the Evidence review had to open each record to
+remember what it showed. Each record now carries a `title`: one line of plain English, about 12
+words, saying what its quote shows, such as "Street trees cut nearby summer air temperatures by
+about 2°C". It appears beside the ID as "E3 — title".
+
+- **The model writes the title; Python still owns IDs and quotes.** The title is one more field
+  in each `EvidenceSelection`, so it costs no extra call. `resolve_selections` stores it on the
+  record next to the ID and exact quote it assigns. Generating titles in Python from the claim
+  would only restate the claim, and asking a second call would spend budget for a label.
+- **It is a summary, so it is labeled as one and never matched against the source.** The
+  exact-excerpt checks still apply to the quote alone and are unchanged. Instead, Python checks
+  the title at selection and again at approval: non-empty, one line, at most 16 words and 120
+  characters, not only an identifier, and not the quote copied whole. Sharing a phrase with the
+  quote is allowed, since a fair summary often does; copying counts only when the whole quote
+  makes up most of the title. A title that says the passage has nothing relevant is caught by
+  the same `NON_ANSWER` rule as the claim, so a non-answer can't hide in a title.
+- **The reviewer can correct it, and the approved wording is what readers see.** An edited title
+  is hashed with `evidence.json` at approval and reaches `evidence.md`, the report's evidence
+  trail and follow-up lines, `traceability.json`, and the dashboard. A follow-up carries
+  approved records forward unchanged, titles included.
+- **The bare ID stays the anchor.** `evidence.md` keeps `## E3` as its heading, with the title on
+  the line below, because the report links to `evidence.md#e3`. The report's evidence trail
+  heads each record "E3 — title", since nothing links to those headings.
+- **Older runs are left as they were.** Records made before schema 9 have no title, and every
+  view shows their ID alone. Restoring approved Evidence in the dashboard now writes back only
+  the fields the saved records have, because schema 8's model refuses a field it doesn't know.
+
+The schema-8 runtime and contracts are bundled byte for byte as `legacy/v8`; new runs are
+schema 9.

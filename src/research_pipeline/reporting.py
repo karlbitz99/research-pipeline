@@ -9,6 +9,8 @@ from urllib.parse import quote, urlsplit
 
 from .models import (
     SELECTIONS,
+    TITLE_CHARS,
+    TITLE_WORDS,
     Documents,
     EvidenceItem,
     EvidenceSelections,
@@ -41,6 +43,10 @@ NON_ANSWER = re.compile(
     r"(?:is|are|was|were)(?:\s+not|n['’]t)\s+(?:directly\s+)?(?:relevant|pertinent)|"
     r"(?:does|do|did)(?:\s+not|n['’]t)\s+(?:directly\s+)?(?:address|mention|discuss|contain|"
     r"cover|concern|relate|pertain|bear|provide|offer|answer))", re.I)
+# A title says what its quote shows. One made only of identifiers and these words says nothing.
+GENERIC_TITLE_WORDS = {"claim", "evidence", "excerpt", "item", "no", "number", "passage", "quote",
+                       "quotation", "record", "source", "title"}
+IDENTIFIER = re.compile(r"e[1-9][0-9]*|f[1-9][0-9]*|p[0-9a-f]{16}|s[0-9a-f]{12}|[0-9]+")
 EMPTY_PARAGRAPHS = {
     "Main claim": "No supported answer could be established from the approved evidence set.",
     "Supporting analysis": "No evidence records were available for a cited supporting analysis.",
@@ -64,6 +70,48 @@ def empty_report(question: str, evidence: EvidenceSet) -> str:
 def plain(text: str) -> str:
     """Model prose cannot supply Markdown structure, links, or citation syntax."""
     return re.sub(r"([\\`*_{}\[\]<>#!|])", r"\\\1", " ".join(text.split()))
+
+
+def evidence_label(item: EvidenceItem) -> str:
+    """How generated text names a record: "E3 — what it shows", or the ID alone without a title."""
+    title = plain(item.title)
+    return f"{item.id} — {title}" if title else item.id
+
+
+def title_words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def title_issues(label: str, title: str, excerpt: str) -> list[str]:
+    """A title is one short line in plain English saying what the quote shows.
+
+    It is the model's summary, not a quotation, so no exact-excerpt check applies. It must not be
+    only an identifier, or the quote copied whole. A non-answer title is caught with the claim.
+    """
+    text = title.strip()
+    if not text:
+        return [f"{label} needs a title: a short plain-English phrase saying what its quote shows."]
+    issues = []
+    if len(text.splitlines()) > 1:
+        issues.append(f"Keep the title of {label} on one line.")
+    if len(text) > TITLE_CHARS or len(text.split()) > TITLE_WORDS:
+        issues.append(f"Shorten the title of {label} to about 12 words, at most {TITLE_CHARS} "
+                      "characters.")
+    words = " ".join(title_words(text))
+    quote = " ".join(title_words(excerpt))
+    if all(word in GENERIC_TITLE_WORDS or IDENTIFIER.fullmatch(word) for word in words.split()):
+        issues.append(f"The title of {label} is only an identifier. Say in plain English what its "
+                      "quote shows.")
+    # The quote copied whole, alone or with a few words around it. Sharing a phrase is fine.
+    elif quote and quote in words and 2 * len(quote) >= len(words):
+        issues.append(f"The title of {label} copies its quote. Say in your own words what the quote "
+                      "shows.")
+    return issues
+
+
+def evidence_title_issues(evidence: EvidenceSet) -> list[str]:
+    return [issue for item in evidence.items
+            for issue in title_issues(item.id, item.title, item.excerpt)]
 
 
 def segment_passages(source_id: str, segment: Segment) -> list[Passage]:
@@ -148,7 +196,8 @@ def non_answer_issues(evidence: EvidenceSet) -> list[str]:
     return [f"{item.id} says nothing relevant was found, so it is a gap, not evidence, and answers "
             "no follow-up question. Remove it and record the gap; if it was a reviewer pick's only "
             "quote, release the pick in released_picks with the reason."
-            for item in evidence.items if NON_ANSWER.search(item.claim)]
+            for item in evidence.items
+            if NON_ANSWER.search(item.claim) or NON_ANSWER.search(item.title)]
 
 
 def pick_issues(evidence: EvidenceSet, inventory: SourceInventory) -> list[str]:
@@ -208,10 +257,14 @@ def selection_issues(result: EvidenceSelections, passages: Passages,
                       + ", ".join(missing) + ". If none of a pick's passages bears on the question, "
                       "list it in unusable_picks with the reason instead.")
     for item in result.new_items:
-        if NON_ANSWER.search(item.claim):
-            issues.append(f"The claim for {item.passage_id} says the passage has nothing relevant. "
-                          "That is a gap, not evidence: select a passage that bears on the question, "
-                          "or list a reviewer pick that has none in unusable_picks with the reason.")
+        passage = by_id.get(item.passage_id)
+        issues += title_issues(item.passage_id, item.title, passage.text if passage else "")
+        for field in ("claim", "title"):
+            if NON_ANSWER.search(getattr(item, field)):
+                issues.append(f"The {field} for {item.passage_id} says the passage has nothing "
+                              "relevant. That is a gap, not evidence: select a passage that bears on "
+                              "the question, or list a reviewer pick that has none in unusable_picks "
+                              "with the reason.")
     return issues
 
 
@@ -223,8 +276,8 @@ def resolve_selections(result: EvidenceSelections, passages: Passages,
     for selected in result.new_items:
         passage = by_id[selected.passage_id]
         items.append(EvidenceItem(
-            id=f"E{next_id}", claim=selected.claim, kind=selected.kind,
-            explanation=selected.explanation, source_id=passage.source_id,
+            id=f"E{next_id}", title=" ".join(selected.title.split()), claim=selected.claim,
+            kind=selected.kind, explanation=selected.explanation, source_id=passage.source_id,
             segment_id=passage.segment_id, excerpt=passage.text,
             answers=list(dict.fromkeys(selected.answers)),
         ))
@@ -347,6 +400,12 @@ def provenance(markdown: str, evidence: EvidenceSet, inventory: SourceInventory,
     def marks(fids: list[str]) -> str:
         return ", ".join(f"{follow_up_mark(fid)} {fid}" for fid in fids if fid in known)
 
+    def labels(eids: list[str]) -> str:
+        """Records named in a sentence. A title can hold a comma, so titled lists use semicolons."""
+        named = [by_id[eid] for eid in eids if eid in by_id]
+        return ("; " if any(item.title.strip() for item in named) else ", ").join(
+            evidence_label(item) for item in named)
+
     used = [by_id[eid] for eid in ids if eid in by_id]
     source_ids = list(dict.fromkeys(item.source_id for item in used))
     claims = report_claims(body, evidence)
@@ -361,11 +420,10 @@ def provenance(markdown: str, evidence: EvidenceSet, inventory: SourceInventory,
             text += (f"Sources found for it and read: {', '.join(item['read_sources'])}. "
                      if item["read_sources"] else "No source found for it could be read. ")
             if item["cited_evidence_ids"]:
-                text += (f"Answered by {', '.join(item['cited_evidence_ids'])} in "
-                         f"{'; '.join(item['places'])}.")
+                text += (f"Answered by {labels(item['cited_evidence_ids'])}. "
+                         f"Cited in {'; '.join(item['places'])}.")
             elif item["evidence_ids"]:
-                text += (f"Its approved answers ({', '.join(item['evidence_ids'])}) "
-                         "are not cited here.")
+                text += f"Its approved answers are not cited here: {labels(item['evidence_ids'])}."
             else:
                 text += "No approved quote answers it, so it remains open."
             lines += [text, ""]
@@ -383,11 +441,16 @@ def provenance(markdown: str, evidence: EvidenceSet, inventory: SourceInventory,
     lines += ["## Evidence trail", "",
               "Citation checks verify identifiers and exact quotations. Semantic support remains "
               "subject to model and human review.", ""]
+    if any(item.title.strip() for item in used):
+        lines += ["Each record is headed by its ID and a short title. The title is a plain-English "
+                  "summary of what the quote shows, approved at Evidence review; it is not a "
+                  "quotation.", ""]
     records = []
     for item in used:
         source = sources[item.source_id]
         location = location_label(source, item.segment_id)
-        lines += [f"### {item.id}", "", f"**{plain(item.kind)}**: {plain(item.claim)}", "",
+        lines += [f"### {evidence_label(item)}", "",
+                  f"**{plain(item.kind)}**: {plain(item.claim)}", "",
                   f"Source: **{source.id}**, {location}. "
                   f"[Saved source text]({prefix}03_read/texts/{source.id}.md) · "
                   f"[Evidence record]({prefix}04_evidence/evidence.md#{item.id.lower()})", ""]

@@ -238,6 +238,19 @@ Opening an existing live run does not execute it. Approve, Retry, Rerun, and Sta
 explicit actions. The previously verified live run can still require more requests to
 reach a report; a successful Scope response alone is not end-to-end live validation.
 
+## Read and correct evidence titles
+
+From schema 9 each evidence card has a **Title**: a short plain-English line saying what its
+quote shows, such as "Street trees cut nearby summer air temperatures by about 2°C". The
+model writes it at Evidence; it is a summary, not a quote, so the card labels it that way and
+nothing checks it against the source text. To change one, choose **Edit handoff** and edit
+the record's **Title** field. Saving refuses a title that is empty, longer than one line or
+about 12 words, only an ID, the quote copied whole, or one that says the passage has nothing
+relevant. A new record you add needs a title too. The approved title follows the ID into the
+report ("E3 — title"), the source cards under **Trace claims to sources**, and the citation
+inspector, and a follow-up keeps it as approved. Runs made before schema 9 have no titles; their
+cards and report show the ID alone, and their evidence form has no title field.
+
 ## Correct a quotation failure
 
 Evidence shows how many quotes were found in their cited source segment. A failing card
@@ -337,7 +350,8 @@ See the [rendering checks](report-rendering-validation.json).
 The report outline links to the main claim, supporting paragraphs, conclusion, and
 references. Select an **E1**-style citation to open a source inspector with the exact excerpt,
 source title/URL, source ID, retrieval date, and saved segment. PDF citations include their
-page. Inspect the saved passage at its normalized marker or return directly to the report.
+page. The inspector's heading gives the evidence title, and pointing at a citation shows it.
+Inspect the saved passage at its normalized marker or return directly to the report.
 The source cards group cited evidence by source; an unread candidate is never counted as
 support. Exact matching and snapshot checks establish provenance, not semantic truth.
 

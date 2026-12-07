@@ -26,6 +26,8 @@ institutional self-reports. Distinguish ongoing research from demonstrated outco
 invention priority. Missing independent confirmation is a limitation, not a disagreement.
 The conclusion synthesizes the answer and its limits without introducing new facts.
 Use only approved evidence and expose remaining gaps; do not fill them with model memory.
+An evidence item's `title` is a short summary of what its quote shows, written at Evidence;
+base the prose on the item's claim and quotation, not on the title alone.
 Cite at least one evidence item from each source the reviewer picked; the task names them.
 A pick released at Evidence (`released_picks`) or found off topic at Read need not be cited.
 An evidence item's `answers` lists the follow-up questions (follow_ups.json) it answers. For
@@ -47,6 +49,7 @@ questions, and Conclusion, with citations on every claim/support/conclusion para
 rejected reply is retried once; the retry names the problems and restates that evidence IDs go
 only in evidence_ids, never in the text.
 Unknown IDs and mismatched excerpts block approval. The generated Follow-up questions section
-shows, for each follow-up, the sources found for it, its answers, and the sections citing them. Bibliography and source trail are
+shows, for each follow-up, the sources found for it, its answers, and the sections citing them.
+It and the Evidence trail name each record as "E3 — title". Bibliography and source trail are
 assembled from saved metadata, with PDF pages or normalized segment labels. Human and
 model review still assess whether the evidence supports the actual wording.
