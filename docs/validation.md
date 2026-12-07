@@ -35,7 +35,7 @@ and ended with no mechanical citation errors:
   readers were not tested.
 
 The submission check record is `.checks/submission.json`, which Git ignores. Run the commands
-under [Submitted examples](#submitted-examples) to repeat these checks. The submission check
+under [Published examples](#published-examples) to repeat these checks. The submission check
 adds demo and replay runs to your `runs/` folder.
 
 ### Refreshed saved walkthroughs
@@ -69,7 +69,7 @@ for. The section above is current.
 
 Revalidated locally on 1 December 2026 using Python 3.11.8 and the included uv lockfile.
 The original implementation checks were performed on 23 November; the table below records
-the submission preparation checks and retained document-ingestion evidence.
+the release preparation checks and retained document-ingestion evidence.
 
 | Check | Result |
 | --- | --- |
@@ -97,7 +97,7 @@ affect these no-network tests. A live planning error was identified and correcte
 Scope gate: ICM was mischaracterized as policy enforcement, and source domains were
 unverified. This is not a controlled evaluation of model quality or scientific validity.
 
-## Submitted examples
+## Published examples
 
 Historical publication details follow. The linked example paths now contain the schema-4
 refresh described above; the November dates describe their previous versions.

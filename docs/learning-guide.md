@@ -131,7 +131,7 @@ its fictional observations. Tests verify behavior and boundaries, not scientific
 claims or live model quality.
 
 Score a report using [the evaluation rubric](evaluation.md), then follow
-[the mentor walkthrough](mentor-walkthrough.md). For the urban-tree question, a live
+[the walkthrough](walkthrough.md). For the urban-tree question, a live
 run is needed to retrieve real scientific evidence; the fixture is not an answer.
 
 Exercise: identify one valid citation whose claim still needs semantic review. Write

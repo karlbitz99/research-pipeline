@@ -2,7 +2,7 @@
 
 | Decision | Reason | Tradeoff |
 | --- | --- | --- |
-| LangGraph plus ICM | Satisfy the framework assignment while making context and handoffs visible | More code than filesystem-only ICM |
+| LangGraph plus ICM | Get durable execution and review pauses from a framework while making context and handoffs visible | More code than filesystem-only ICM |
 | Local CLI first, then local dashboard | Establish inspectable workflow and evidence before adding a browser interface | Two entry points share the same runtime and checkpoints |
 | Python 3.11 and uv lock | Familiar ecosystem with a repeatable environment | Python minor version intentionally constrained |
 | One role at a time | Make stage behavior easy to inspect | No concurrent agent collaboration |

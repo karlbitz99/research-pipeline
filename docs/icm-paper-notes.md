@@ -44,7 +44,7 @@ or guarantee that an intermediate claim is true.
 
 ## Why this project adds LangGraph
 
-The assignment requires studying LangGraph, while the paper argues that some workflows
+This project set out to use LangGraph, while the paper argues that some workflows
 can avoid an orchestration framework. This project makes the tension explicit. ICM
 supplies scoped context and edit surfaces; LangGraph supplies durable execution,
 review interrupts, bounded branching, and checkpoint recovery. Folder renaming alone
@@ -66,7 +66,7 @@ recurring human edits are future directions in the paper. This project implement
 source-to-evidence references and artifact history. It does not implement the paper's
 proposed general semantic debugger or a self-improving prompt system.
 
-## Questions for your mentor
+## Open questions
 
 - When does checkpoint recovery justify adding a framework to a sequential workflow?
 - Which edits should improve a stable contract, and which are specific to one report?

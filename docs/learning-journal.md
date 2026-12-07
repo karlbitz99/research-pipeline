@@ -15,9 +15,9 @@ and documentation do not establish that you understand the system until you can 
 - How I traced it to a stage:
 - Whether I changed this run's output or a stable contract, and why:
 - Remaining uncertainty:
-- Question for my mentor:
+- A question I still have:
 
-## Before presenting
+## Before explaining it to someone
 
 Explain the five ICM layers, a LangGraph node/edge/state transition, interrupt recovery,
 the difference between source evidence and snippets, and why replay is stronger than

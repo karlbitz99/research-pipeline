@@ -19,7 +19,7 @@ This is a learning project and a working prototype, not a finished research prod
 **Contents:** [Quick start](#quick-start-no-keys-needed) · [Dashboard](#the-dashboard) ·
 [How it works](#how-it-works) · [Live research](#live-research) ·
 [What to trust](#what-to-trust) · [Replay](#replay-and-rerun) ·
-[Project status](#project-status) · [Assignment](#assignment-coverage) ·
+[Project status](#project-status) · [Goals](#project-goals) ·
 [Development](#development) · [Documentation](#documentation)
 
 ## Quick start: no keys needed
@@ -287,9 +287,9 @@ They were recorded with Python 3.11.8. See the [example notes](examples/README.m
 
 ## Project status
 
-As of 4 December 2026:
+As of 7 December 2026:
 
-- **Tests:** 241 pytest checks and 30 Node dashboard progress checks passed. They run without
+- **Tests:** 324 pytest checks and 30 Node dashboard progress checks passed. They run without
   credentials or live API calls; pytest also runs the Node checks when Node is installed.
 - **Local live runs:** five have finished, two on schema 4. Their
   private run directories are not included in the repository; see the [validation record](docs/validation.md).
@@ -298,23 +298,21 @@ As of 4 December 2026:
 - **Next:** the fixes in the [core fixes plan](docs/core-fixes-plan.md). Steps 0 to 3 are built.
   Step 4, checking each draft sentence against its evidence, is not started.
 
-## Assignment coverage
+## Project goals
 
-This summary comes from the project's own notes. A line-by-line trace to the original
-assignment is still to be written.
+What the project set out to do, and where each goal is met.
 
-| Requirement | How it is met | Where to look |
+| Goal | How it is met | Where to look |
 | --- | --- | --- |
-| Investigate LangGraph | Six-stage graph with explicit routing, review pauses, and SQLite checkpoints | [Architecture](docs/architecture.md) |
-| Use Hugging Face | Model client with strict schemas and limited retries, used in live runs | [Live setup](docs/live-setup.md) |
-| Use the specified search engine | SerpApi Google Search, used in live runs | [Source guardrails](docs/source-guardrails.md) |
-| Use the attached ICM paper | Layered context, stage contracts, and editable handoffs | [Paper notes](docs/icm-paper-notes.md) |
+| Orchestrate with LangGraph | Six-stage graph with explicit routing, review pauses, and SQLite checkpoints | [Architecture](docs/architecture.md) |
+| Use Hugging Face models | Model client with strict schemas and limited retries, used in live runs | [Live setup](docs/live-setup.md) |
+| Search the web | SerpApi Google Search, used in live runs | [Source guardrails](docs/source-guardrails.md) |
+| Apply the ICM paper | Layered context, stage contracts, and editable handoffs | [Paper notes](docs/icm-paper-notes.md) |
 | Make it reproducible | Locked packages, hashes, saved responses, and strict replay | [Replay](#replay-and-rerun) |
 | Support different topics | New text questions in live mode; two scripted topics in demo mode | [Examples](examples/README.md) |
 | Prioritize learning and documentation | Guided exercises, glossary, decision log, and rubric | [Documentation](#documentation) |
 
-This project implements ICM. Reports are plain Markdown and also open in Obsidian;
-Graphify is not used. Confirm that this satisfies the original assignment's requested choice.
+Reports are plain Markdown, so they also open in Obsidian.
 
 ## Development
 
@@ -362,7 +360,7 @@ The display name is Research Relay. The command is still `research` and the pack
 | If you want to | Read |
 | --- | --- |
 | Learn the project step by step | [Learning guide](docs/learning-guide.md), [glossary](docs/glossary.md), [learning journal](docs/learning-journal.md) |
-| Present it to a mentor | [Mentor walkthrough](docs/mentor-walkthrough.md), [submission guide](docs/submission-guide.md) |
+| Show it to someone | [Walkthrough](docs/walkthrough.md), [demo guide](docs/demo-guide.md) |
 | Use it day to day | [Dashboard guide](docs/dashboard.md), [operations](docs/operations.md), [live setup](docs/live-setup.md) |
 | Use it on an iPhone | [Phone remote over Tailscale](docs/operations.md#use-research-relay-from-your-iphone), [iPhone app guide](docs/ios.md) |
 | Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [design system](docs/design-system.md), [ICM paper notes](docs/icm-paper-notes.md) |
