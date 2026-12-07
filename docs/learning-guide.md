@@ -73,7 +73,9 @@ What is the difference between a checkpoint, a response cache, and an artifact r
 
 ## Milestone 3 — Follow a document into evidence
 
-Use the attached ICM paper if it remains at this location:
+Download the PDF of the ICM paper,
+[arXiv:2603.16021v2](https://arxiv.org/abs/2603.16021v2), and pass its path. If you saved it to
+your Downloads folder:
 
 ```sh
 uv run --no-editable research demo --input ~/Downloads/2603.16021v2.pdf
