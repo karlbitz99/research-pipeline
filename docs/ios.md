@@ -172,7 +172,9 @@ CLAUDE.md).
 | | Save as PDF (4 Letter pages with the print layout) and Download Markdown, then Save to Files | pass |
 | | Source links open in Safari | pass |
 | | App in the background during a stage; paused for 20 s; closed by iOS after 60 s, then **Retry execution**; network socket closed while away | pass |
-| A physical iPhone | Install, demo, HTTPS check, share sheet | not yet checked |
+| iPhone 14 Pro, iOS 27.2.1 | `build_app.sh --device`: signed, installed and opened; the app set up its workspace | pass |
+| | HTTPS with certificate checks (`RELAY_TLS_CHECK=1`), through httpx and the stdlib `ssl` module | pass |
+| | A demo, Save as PDF and the share sheet | not yet checked |
 
 The Simulator didn't pause the app in the background, so the pause was made by stopping the
 app's process with `SIGSTOP` and resuming it with `SIGCONT`. After a 60-second stop the Simulator
@@ -196,8 +198,10 @@ SIMCTL_CHILD_RELAY_TLS_CHECK=1 xcrun simctl launch --terminate-running-process b
 xcrun simctl spawn booted log show --last 2m --style compact --predicate 'process == "Research Relay"' | grep Python
 ```
 
-On an iPhone, pass it to `devicectl` (use your own bundle ID), and read the log in the Mac's
-Console app with the iPhone selected:
+On an iPhone, the app's output goes to the phone's system log, which `devicectl --console` does
+not show. Open the Mac's Console app, select the iPhone, click **Start streaming**, type `Check:`
+in the search field and press Return. Then launch the app with the variable (use your own bundle
+ID):
 
 ```sh
 xcrun devicectl device process launch --device UDID --terminate-existing --environment-variables '{"RELAY_TLS_CHECK": "1"}' io.github.yourname.researchrelay
@@ -336,8 +340,8 @@ iOS wheels; for pydantic-core that is
 
 ## Remaining work
 
-- **A physical iPhone.** Install, run a demo, run the HTTPS check, and look at the share sheet on
-  a real phone. Then a first live run.
+- **A physical iPhone.** Run a demo and look at the share sheet on a real phone, then a first
+  live run. Installing and the HTTPS check already work there.
 - **Contracts in Files.** The Files app also shows the copied contracts. Moving them to
   `Library/Application Support` would need the engine to accept a contracts root separate from the
   runs root.

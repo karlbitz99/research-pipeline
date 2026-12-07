@@ -96,8 +96,8 @@ dashboard on the phone itself, so the Mac is needed only to install it. Both off
 without a network, with reports identical to the desktop's. For live research, tap **Add keys**
 and enter your Hugging Face and SerpApi keys; the app keeps them in the iPhone's Keychain.
 **Save as PDF** and downloads open the share sheet. You build and install the app yourself; see
-[Build the iPhone app](#build-the-iphone-app). It has been tested in the iOS Simulator; testing
-on a physical iPhone is still under way.
+[Build the iPhone app](#build-the-iphone-app). It has been tested in the iOS Simulator and
+installs and runs on an iPhone 14 Pro; a full demo on the phone is still to be checked.
 
 ### Build the iPhone app
 
