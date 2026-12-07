@@ -41,8 +41,8 @@ in more detail.
 ### 2. Get the code
 
 ```sh
-git clone https://github.com/<owner>/<repo>.git
-cd <repo>
+git clone https://github.com/karlbitz99/research-pipeline.git
+cd research-pipeline
 ```
 
 ### 3. Add your API keys (optional, for live research)
