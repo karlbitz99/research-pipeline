@@ -115,8 +115,9 @@ For an iPhone, add your Apple ID in Xcode (**Settings > Accounts**), connect the
 bundle ID is a reverse-domain name you control. The keys in your `.env` go to the app's Keychain
 over the cable, never into the app itself; `--no-keys` skips that. The first build compiles
 several packages for iOS and takes a few minutes. **With a free Apple account, the app stops
-opening after 7 days.** Run the script again to renew it; your runs and keys are kept. The
-[iPhone app guide](docs/ios.md) has every step.
+opening after 7 days.** Run the script again to renew it; your runs and keys are kept. New to
+this? The [step-by-step quick start](docs/ios.md#quick-start-from-a-fresh-clone-to-your-iphone)
+goes from a fresh clone to the app on your phone.
 
 ## How it works
 

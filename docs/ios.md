@@ -19,6 +19,92 @@ the script again to renew it. Your runs and keys are kept.
 ![The dashboard home screen in the iOS simulator](images/ios-simulator-home.png)
 ![A finished demo run in the iOS simulator](images/ios-simulator-demo-complete.png)
 
+## Quick start: from a fresh clone to your iPhone
+
+You need a Mac, a USB cable and an Apple ID; a free one works. The app runs on the phone itself,
+so once it's installed it works away from the Mac. The sections after this one explain each step
+in more detail.
+
+### 1. Set up the Mac (once)
+
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) from the Mac App Store and open
+   it once. In Xcode, go to **Settings > Components** and install the **iOS** platform.
+2. Still in Xcode, go to **Settings > Accounts**, click **+** and add your Apple ID. Select it,
+   click **Manage Certificates > + > Apple Development**, then close Xcode.
+3. Install uv and Rust:
+
+   ```sh
+   brew install uv rustup
+   rustup default stable
+   ```
+
+### 2. Get the code
+
+```sh
+git clone https://github.com/<owner>/<repo>.git
+cd <repo>
+```
+
+### 3. Add your API keys (optional, for live research)
+
+Skip this if you only want the offline demos. Live research needs a Hugging Face token and a
+SerpApi key; [Live research](../README.md#live-research) in the README says how to get them.
+Then save them:
+
+```sh
+uv sync --python 3.11.8 --locked --no-editable
+uv run --no-editable python scripts/configure_keys.py
+```
+
+The keys go into `.env` on your Mac, which Git ignores. Step 5 copies them into the app for you.
+
+### 4. Set up the iPhone (once)
+
+1. Plug the iPhone into the Mac and unlock it. Tap **Trust This Computer** and enter your
+   passcode.
+2. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode**. The phone restarts;
+   confirm when it asks. This setting only appears after the phone has been connected to a Mac
+   with Xcode.
+
+### 5. Install the app
+
+Pick an app ID you own, such as `io.github.` followed by your GitHub username in lower case.
+With the phone plugged in and unlocked, run:
+
+```sh
+ios/scripts/build_app.sh --device --bundle-id io.github.yourname
+```
+
+The first build takes about 5–10 minutes. If anything is missing, the script stops and tells you
+how to fix it. When it finishes, it installs the app, copies your keys over and opens the app.
+
+If the iPhone says **Untrusted Developer**, go to **Settings > General > VPN & Device
+Management**, tap your Apple ID and tap **Trust**. Then open **Research Relay** from the home
+screen.
+
+### 6. Use it
+
+- **No keys needed:** scroll to **Practice laps** and tap **Try demo**.
+- **Live research:** type a question and start. This uses your own accounts and can cost money.
+- **Missing keys:** if you skipped step 3, tap **Add keys** under the question box to paste them
+  in.
+
+### 7. Renew every 7 days
+
+With a free Apple ID, the app stops opening after 7 days. Plug the phone in, unlock it and run
+the same command from step 5. Your runs and keys are kept, and any changed keys in `.env` come
+across.
+
+### If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| Error about a team or provisioning profile | Open the project in Xcode using the command the script prints. Choose your team under **Signing & Capabilities**, close Xcode and run the script again. |
+| You belong to more than one Apple team | Add `--team TEAMID` to the command. |
+| More than one iPhone is plugged in | Add `--device UDID`. `xcrun devicectl list devices` lists the IDs. |
+| "Installed, but the app did not open" | The phone was locked. Unlock it and open Research Relay yourself; it loads the keys when it opens. |
+| You want to keep the keys already in the app | Add `--no-keys` to the command. |
+
 ## What you need
 
 - A Mac with [Xcode](https://apps.apple.com/app/xcode/id497799835) and its iOS platform (in Xcode,
