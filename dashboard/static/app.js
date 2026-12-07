@@ -491,7 +491,6 @@ for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
   window.addEventListener(type, () => { followHandoff = false; }, {passive: true});
 function renderComposer() {
   if (selected) return;
-  const keys = state?.credentials || {}, ready = keys.hugging_face && keys.serpapi;
   const form = el("form", {class: "composer card", id: "research-form", onsubmit: startLive},
     el("div", {}, el("label", {for: "question", class: "question-label"}, "What would you like to understand?"),
       el("textarea", {id: "question", name: "question", placeholder: "For example: How do urban trees affect summer street temperatures?", required: true, minlength: 3, maxlength: 4000, rows: 3})),
@@ -511,12 +510,7 @@ function renderComposer() {
         el("div", {}, el("label", {for: id}, name), el("input", {id, type: "number", value, min, max, required: true})))),
       el("p", {class: "muted"}, "A page that fails to download uses an attempt but doesn’t count toward the source target. Reserve sources are tried within these caps. Too few sources pauses the run, even in automatic mode."),
       el("p", {class: "muted"}, "Output tokens per reply cover three research questions. Evidence and Draft get a third more for each extra question, including follow-ups, up to the ceiling. You pay only for tokens the model writes.")),
-    el("div", {class: "composer-controls"},
-      el("div", {class: "connections"}, ...[["hugging_face", "Hugging Face"], ["serpapi", "SerpApi"]].map(([id, name]) =>
-        el("span", {}, el("i", {class: `status-dot${keys[id] ? "" : " absent"}`}), `${name}: ${keys[id] ? "key loaded" : "not set"}`)),
-        el("span", {}, ready ? `Model: ${state.profile.model} · ${state.profile.provider}` : "Add your keys to .env to start live research.")),
-      button([icon("flag"), "Start research"], null, "button primary", !ready)));
-  const start = form.querySelector(".composer-controls .button"); start.id = "start-research"; start.type = "submit";
+    composerControls());
   const practice = el("section", {class: "card practice", "aria-labelledby": "practice-title"},
     el("div", {class: "practice-intro"}, el("h2", {id: "practice-title"}, "Practice laps"), el("p", {}, "The real workflow on made-up sources. No keys and no outside calls.")),
     ...[["architecture", "LangGraph + ICM", "When does a hybrid research workflow help?"], ["urban-trees", "Urban trees & summer heat", "Trace an environmental claim to its evidence."]].map(([fixture, title, description]) =>
@@ -528,6 +522,49 @@ function renderComposer() {
     el("div", {class: "start-grid"}, form, practice),
     el("div", {}, el("div", {class: "section-heading"}, el("h2", {}, "Meet your relay team"), button("How the relay works", openGuide, "button quiet small")), relayBoard())));
   paintRelay(null);
+}
+// The desktop reads keys from .env. The iPhone app has no .env, so it offers a form instead
+// and keeps the keys in the Keychain.
+function composerControls() {
+  const keys = state?.credentials || {}, ready = keys.hugging_face && keys.serpapi, device = state?.native?.keys;
+  const start = button([icon("flag"), "Start research"], null, "button primary", !ready);
+  start.id = "start-research"; start.type = "submit";
+  return el("div", {class: "composer-controls"},
+    el("div", {class: "connections"}, ...[["hugging_face", "Hugging Face"], ["serpapi", "SerpApi"]].map(([id, name]) =>
+      el("span", {}, el("i", {class: `status-dot${keys[id] ? "" : " absent"}`}), `${name}: ${keys[id] ? "key loaded" : "not set"}`)),
+      el("span", {}, ready ? `Model: ${state.profile.model} · ${state.profile.provider}` : device ? "Add your keys to start live research." : "Add your keys to .env to start live research."),
+      device && button(ready ? "Change keys" : "Add keys", openKeys, "button small", false, "keys")),
+    start);
+}
+function openKeys() {
+  const dialog = $("#keys-dialog"), keys = state?.credentials || {};
+  const field = (id, name, hint) => el("div", {}, el("label", {for: `key-${id}`}, name),
+    el("input", {id: `key-${id}`, type: "password", maxlength: 512, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
+      placeholder: keys[id] ? "Saved" : hint}),
+    keys[id] && el("label", {class: "check-label"}, el("input", {type: "checkbox", id: `remove-${id}`}), el("span", {}, "Remove the saved key", el("small", {}, "Or type a new key above to replace it."))));
+  const form = el("form", {onsubmit: async event => {
+    event.preventDefault();
+    const payload = {};
+    for (const id of ["hugging_face", "serpapi"]) {
+      const value = $(`#key-${id}`).value.trim();
+      if (value) payload[id] = value; else if ($(`#remove-${id}`)?.checked) payload[id] = "";
+    }
+    if (!Object.keys(payload).length) { dialog.close(); return; }
+    try {
+      state.credentials = (await api("/api/native/keys", payload)).credentials;
+      dialog.close(); $(".composer-controls")?.replaceWith(composerControls());
+      toast(Object.values(payload).some(Boolean) ? "Saved in this iPhone’s Keychain." : "Removed from this iPhone’s Keychain.");
+    } catch (error) { toast(error.message, true); }
+  }},
+    el("div", {class: "dialog-heading"}, el("span", {class: "eyebrow"}, "Live research"), iconButton("close", "Close", () => dialog.close())),
+    el("h2", {id: "keys-title"}, "Your API keys"),
+    el("p", {}, "Keys stay in this iPhone’s Keychain. The app sends them only to Hugging Face and SerpApi, and only for live research."),
+    el("div", {class: "limits-grid"}, field("hugging_face", "Hugging Face token", "hf_…"), field("serpapi", "SerpApi key", "Your SerpApi key")),
+    el("p", {class: "muted"}, "Live research uses your own accounts and may cost money."),
+    el("div", {class: "action-row"}, button("Cancel", () => dialog.close(), "button"), el("button", {type: "submit", class: "button primary"}, "Save keys")));
+  // Typed keys leave the page when the dialog closes, however it closes.
+  dialog.addEventListener("close", () => dialog.replaceChildren(), {once: true});
+  dialog.replaceChildren(form); dialog.showModal();
 }
 async function startLive(event) {
   event.preventDefault(); if (busy) return;
@@ -1024,6 +1061,12 @@ async function saveReportPdf() {
         el("p", {}, "A matching quote shows the words appear in the source. It doesn’t prove the claim, or that the source is right."))].filter(Boolean));
     const title = document.title;
     document.title = `${(data.question || "Research report").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 90)} - Research Relay`;
+    if (state?.native?.share) {
+      // The iPhone app lays this page out with the same print styles and opens the share sheet.
+      try { await api("/api/native/pdf", {title: document.title}); }
+      finally { document.title = title; root.replaceChildren(); }
+      return;
+    }
     window.addEventListener("afterprint", () => { document.title = title; root.replaceChildren(); }, {once: true});
     window.print();
   } catch (error) { toast(error.message, true); }
@@ -1100,6 +1143,8 @@ function renderArtifact(panel) {
     reportVersion = reportVersion === "revised" ? "original" : "revised"; markdownView = "rendered"; renderRun();
   }, "button small"));
   const download = (content, name) => {
+    // A web view cannot save a download, so the iPhone app hands the file to the share sheet.
+    if (state?.native?.share) return api("/api/native/file", {name, content}).catch(error => toast(error.message, true));
     const url = URL.createObjectURL(new Blob([content], {type: artifact.path.endsWith(".md") ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8"}));
     const link = el("a", {href: url, download: name}); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };

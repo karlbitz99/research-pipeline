@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import importlib.util
 import json
+import os
 import re
 import threading
 import time
@@ -1158,6 +1159,149 @@ def test_default_dashboard_refuses_a_tailnet_name(dashboard):
         assert request("GET", "/api/state", Host=TAILNET_NAME, **auth)[0] == 403
         assert request("GET", "/api/state", Origin=f"https://{TAILNET_NAME}", **auth)[0] == 403
         assert request("GET", "/api/state", Origin=f"https://127.0.0.1:{port}", **auth)[0] == 403
+
+
+class FakeDevice:
+    """Stands in for the iPhone app's Keychain and share sheet."""
+
+    def __init__(self, monkeypatch):
+        self.monkeypatch, self.keychain, self.shared, self.fail = monkeypatch, {}, [], False
+
+    def capabilities(self):
+        return {"keys": True, "share": True}
+
+    def save_keys(self, changes):
+        for variable, value in changes.items():
+            if value is None:
+                self.keychain.pop(variable, None)
+                self.monkeypatch.delenv(variable, raising=False)
+            else:
+                self.keychain[variable] = value
+                self.monkeypatch.setenv(variable, value)
+
+    def share_pdf(self, title):
+        if self.fail:
+            raise RuntimeError("no window")
+        self.shared.append(("pdf", title))
+
+    def share_file(self, name, content):
+        self.shared.append(("file", name, content))
+
+
+@pytest.fixture
+def device_dashboard(workspace, monkeypatch):
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    monkeypatch.setattr("research_pipeline.engine.LiveClient", None)
+    device = FakeDevice(monkeypatch)
+    app = server.Dashboard(workspace, native=device)
+    yield app, device
+    app.close()
+
+
+NATIVE_ROUTES = [("/api/native/keys", {"hugging_face": "hf_desktop_key_123"}),
+                 ("/api/native/pdf", {"title": "Report"}),
+                 ("/api/native/file", {"name": "report.md", "content": "# Report"})]
+
+
+def test_desktop_dashboard_offers_no_key_entry_or_device_sharing(dashboard, monkeypatch):
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    assert dashboard.native is None and "native" not in dashboard.state()
+    with http_dashboard(dashboard) as (request, port):
+        post = {"X-Dashboard-Token": dashboard.token, "Origin": f"http://127.0.0.1:{port}",
+                "Content-Type": "application/json"}
+        for path, payload in NATIVE_ROUTES:
+            status, _, body = request("POST", path, payload, **post)
+            assert (status, json.loads(body)) == (404, {"error": "Not found."}), path
+            assert request("POST", path, {"unexpected": True}, **post)[0] == 404
+    assert "HF_TOKEN" not in os.environ
+    assert dashboard.state()["credentials"] == {"hugging_face": False, "serpapi": False}
+
+
+def test_device_keys_need_the_session_token_and_same_origin(device_dashboard):
+    app, device = device_dashboard
+    with http_dashboard(app) as (request, port):
+        same_origin = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+        token = {"X-Dashboard-Token": app.token}
+        for path, payload in NATIVE_ROUTES:
+            assert request("POST", path, payload, **same_origin)[0] == 403
+            assert request("POST", path, payload, **same_origin,
+                           **{"X-Dashboard-Token": "stale"})[0] == 403
+            assert request("POST", path, payload, **token, **{"Content-Type": "application/json"})[0] == 403
+            assert request("POST", path, payload, **token, **{**same_origin,
+                           "Origin": "https://attacker.example"})[0] == 403
+            assert request("POST", path, payload, **token, **same_origin,
+                           Host="attacker.example")[0] == 403
+    assert device.keychain == {} and device.shared == []
+
+
+def test_device_keys_are_kept_by_the_device_and_never_echoed_or_saved_in_runs(
+        device_dashboard, workspace):
+    app, device = device_dashboard
+    hugging_face, serpapi = "hf_device_secret_value_0123456789", "serpapi-device-secret-0123456789"
+    assert app.state()["native"] == {"keys": True, "share": True}
+    assert app.state()["credentials"] == {"hugging_face": False, "serpapi": False}
+    with http_dashboard(app) as (request, port):
+        post = {"X-Dashboard-Token": app.token, "Origin": f"http://127.0.0.1:{port}",
+                "Content-Type": "application/json"}
+        status, _, body = request("POST", "/api/native/keys",
+                                  {"hugging_face": f"  {hugging_face}\n", "serpapi": serpapi}, **post)
+        assert status == 200
+        assert json.loads(body) == {"credentials": {"hugging_face": True, "serpapi": True}}
+        assert device.keychain == {"HF_TOKEN": hugging_face, "SERPAPI_API_KEY": serpapi}
+        state = request("GET", "/api/state", **post)[2]
+        assert json.loads(state)["credentials"] == {"hugging_face": True, "serpapi": True}
+        assert hugging_face.encode() not in state and serpapi.encode() not in state
+        run_id = start(app, guided=False)  # A full demo run with keys loaded writes runs/.
+        assert app.detail(run_id)["manifest"]["status"] == "complete"
+        status, _, body = request("POST", "/api/native/keys", {"serpapi": ""}, **post)
+        assert json.loads(body)["credentials"] == {"hugging_face": True, "serpapi": False}
+        # A removed key leaves the environment; an empty value would make scrub() hide everything.
+        assert "SERPAPI_API_KEY" not in os.environ
+        assert device.keychain == {"HF_TOKEN": hugging_face}
+    for path in workspace.rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            assert hugging_face.encode() not in data and serpapi.encode() not in data, path
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"hugging_face": None}, {"hugging_face": "short"}, {"hugging_face": "has a space inside"},
+    {"serpapi": "line\nbreak-in-the-middle"}, {"serpapi": "x" * 513}, {"serpapi": "naïve-key-value"},
+    {"hugging_face": "hf_valid_key_value", "other": "x"}, {"hugging_face": 12345678},
+])
+def test_device_rejects_malformed_keys_without_touching_the_keychain(device_dashboard, payload):
+    app, device = device_dashboard
+    with pytest.raises(server.ValidationError):
+        app.native_request("keys", payload)
+    assert device.keychain == {}
+
+
+def test_device_keys_cannot_change_during_a_stage(device_dashboard):
+    app, device = device_dashboard
+    app.jobs["busy"] = {"id": "busy", "run_id": "r", "target_run_id": "r", "status": "running",
+                        "pause": threading.Event()}
+    with pytest.raises(server.RequestError, match="Wait for the current stage") as error:
+        app.native_request("keys", {"hugging_face": "hf_valid_key_value"})
+    assert error.value.status == 409 and device.keychain == {}
+
+
+def test_device_shares_pdf_and_files_by_name_only(device_dashboard):
+    app, device = device_dashboard
+    with http_dashboard(app) as (request, port):
+        post = {"X-Dashboard-Token": app.token, "Origin": f"http://127.0.0.1:{port}",
+                "Content-Type": "application/json"}
+        assert request("POST", "/api/native/pdf", {"title": "Trees - Research Relay"}, **post)[0] == 200
+        assert request("POST", "/api/native/file", {"name": "report.md", "content": "# Trees"}, **post)[0] == 200
+        assert device.shared == [("pdf", "Trees - Research Relay"), ("file", "report.md", "# Trees")]
+        for name in ["../report.md", "/etc/passwd", "a/b.md", ".env", "a\\b.md", ""]:
+            assert request("POST", "/api/native/file", {"name": name, "content": "x"}, **post)[0] == 422
+        large = {"name": "report.md", "content": "é" * 100_000}  # 600 kB as escaped JSON.
+        assert request("POST", "/api/native/file", large, **post)[0] == 200
+        device.fail = True
+        status, _, body = request("POST", "/api/native/pdf", {"title": "Trees"}, **post)
+        assert (status, json.loads(body)) == (500, {"error": "This device could not share the PDF."})
+    assert len(device.shared) == 3
 
 
 @pytest.mark.parametrize("value, expected", [

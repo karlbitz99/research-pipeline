@@ -97,6 +97,10 @@ COVERAGE = "03_read/coverage.json"  # Holds the reviewer's coverage decision, no
 # Removed runs wait here. RUN_ID cannot name it, and listings only look one level down.
 TRASH = ".trash"
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
+# Keys typed into the iPhone app, by request field and environment variable.
+CREDENTIALS = {"hugging_face": "HF_TOKEN", "serpapi": "SERPAPI_API_KEY"}
+KEY_TEXT = re.compile(r"[\x21-\x7e]{8,512}")  # One line of visible ASCII, no spaces.
+SHARE_NAME = r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,179}$"  # A file name, never a path.
 # Saved calls start with their kind and end with their request number. Downloads can be
 # megabytes, so only those two ends are read for them.
 RECORDED_KIND = re.compile(rb'"kind":\s*"(model|search|fetch)"')
@@ -209,6 +213,35 @@ class HistoryChange(RequestModel):
     run_ids: list[str] = Field(min_length=1, max_length=500)
 
 
+class NativeKeys(RequestModel):
+    """Keys to keep in the iPhone Keychain. None leaves a key as it is; "" removes it."""
+    hugging_face: str | None = Field(default=None, max_length=512)
+    serpapi: str | None = Field(default=None, max_length=512)
+
+    @model_validator(mode="after")
+    def valid_keys(self):
+        for name in CREDENTIALS:
+            value = getattr(self, name)
+            if value is not None:
+                value = value.strip()
+                if value and not KEY_TEXT.fullmatch(value):
+                    raise ValueError("A key is one line of at least eight letters, digits or "
+                                     "symbols, with no spaces.")
+                setattr(self, name, value)
+        if all(getattr(self, name) is None for name in CREDENTIALS):
+            raise ValueError("Enter a key to save, or choose one to remove.")
+        return self
+
+
+class NativeShare(RequestModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class NativeFile(RequestModel):
+    name: str = Field(pattern=SHARE_NAME, max_length=180)
+    content: str = Field(max_length=200000)
+
+
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -219,8 +252,11 @@ def review_token(manifest: RunManifest) -> str:
 
 
 class Dashboard:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, native=None):
         self.root = root.resolve()
+        # Device services from the iPhone app: the Keychain and the share sheet. It is None on
+        # the desktop, where keys come from .env and the browser prints and downloads files.
+        self.native = native
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research")
@@ -1373,13 +1409,44 @@ class Dashboard:
             except (PipelineError, OSError):
                 continue
         runs.sort(key=lambda item: item["modified"], reverse=True)
-        result = {"runs": runs, "removed": self.removed(), "credentials": {
-            "hugging_face": bool(os.environ.get("HF_TOKEN")),
-            "serpapi": bool(os.environ.get("SERPAPI_API_KEY")),
-        }, "profile": {"model": os.environ.get("HF_MODEL_ID", "Qwen/Qwen3-32B:deepinfra"),
-                       "provider": os.environ.get("HF_PROVIDER", "auto")}}
+        result = {"runs": runs, "removed": self.removed(), "credentials": self.credentials(),
+                  "profile": {"model": os.environ.get("HF_MODEL_ID", "Qwen/Qwen3-32B:deepinfra"),
+                              "provider": os.environ.get("HF_PROVIDER", "auto")}}
+        if self.native is not None:
+            result["native"] = self.native.capabilities()
         result["revision"] = digest(canonical(result))
         return scrub(result)
+
+    @staticmethod
+    def credentials() -> dict[str, bool]:
+        return {name: bool(os.environ.get(variable)) for name, variable in CREDENTIALS.items()}
+
+    def native_request(self, kind: str, data) -> dict:
+        """Hand a request to the iPhone app. The desktop dashboard has no such routes."""
+        if self.native is None:
+            raise RequestError("Not found.", 404)
+        if kind == "keys":
+            payload = NativeKeys.model_validate(data)
+            with self.lock:
+                if any(job["status"] in {"queued", "running"} for job in self.jobs.values()):
+                    raise RequestError("Wait for the current stage to finish before changing keys.",
+                                       409)
+                # The bridge writes the Keychain and os.environ; "" becomes a removal.
+                self.native.save_keys({variable: getattr(payload, name) or None
+                                       for name, variable in CREDENTIALS.items()
+                                       if getattr(payload, name) is not None})
+            return {"credentials": self.credentials()}
+        if kind == "pdf":
+            payload = NativeShare.model_validate(data)
+            share, arguments, failure = self.native.share_pdf, (payload.title,), "PDF"
+        else:
+            payload = NativeFile.model_validate(data)
+            share, arguments, failure = self.native.share_file, (payload.name, payload.content), "file"
+        try:
+            share(*arguments)
+        except Exception as exc:
+            raise RequestError(f"This device could not share the {failure}.", 500) from exc
+        return {"shared": True}
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -1468,7 +1535,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise RequestError("Send a JSON request.", 415)
             length = int(self.headers.get("Content-Length", "0"))
-            body_limit = 14_100_000 if re.fullmatch(r"/api/runs/[^/]+/documents", path) else 256000
+            body_limit = 14_100_000 if re.fullmatch(r"/api/runs/[^/]+/documents", path) else (
+                1_000_000 if path == "/api/native/file" and self.server.dashboard.native else 256000)
             if length <= 0 or length > body_limit:
                 raise RequestError("Request body is missing or too large.", 413)
             try:
@@ -1488,6 +1556,8 @@ class Handler(BaseHTTPRequestHandler):
             if match := re.fullmatch(r"/api/history/(remove|restore|purge)", path):
                 change = {"remove": app.remove_runs, "restore": app.restore_runs, "purge": app.purge_runs}
                 return self.json(200, change[match[1]](HistoryChange.model_validate(data)))
+            if match := re.fullmatch(r"/api/native/(keys|pdf|file)", path):
+                return self.json(200, app.native_request(match[1], data))
             raise RequestError("Not found.", 404)
         except Exception as exc:
             self.error(exc)

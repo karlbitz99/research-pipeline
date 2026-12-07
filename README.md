@@ -91,12 +91,32 @@ Home Screen** gives you a full-screen **Relay** app. The Mac must stay awake. Th
 no login, so never use `tailscale funnel`, which publishes to the internet. See
 [Use Research Relay from your iPhone](docs/operations.md#use-research-relay-from-your-iphone).
 
-**As an app on the phone (early).** `ios/` builds an iOS app that runs the whole pipeline on
-the device. Both offline demos finish in the iOS simulator with reports identical to the
-desktop. It has not been tried on a physical iPhone, and it has no way to enter API keys yet,
-so live research doesn't run there. Building it needs a Mac with Xcode and Rust, and an install
-made with a free Apple ID lasts 7 days. See the [iPhone app notes](docs/ios.md) for build steps
-and the remaining work.
+**As an app on the phone.** `ios/` builds an iPhone app that runs the whole pipeline and the
+dashboard on the phone itself, so the Mac is needed only to install it. Both offline demos run
+without a network, with reports identical to the desktop's. For live research, the build script
+carries your Hugging Face and SerpApi keys from `.env` into the iPhone's Keychain, or you can tap
+**Add keys** in the app. **Save as PDF** and downloads open the share sheet. You build and install
+the app yourself; see [Build the iPhone app](#build-the-iphone-app). It has been tested in the iOS
+Simulator and on an iPhone 14 Pro, where the demo report matched the desktop's byte for byte.
+
+### Build the iPhone app
+
+You need a Mac with Xcode, [uv](https://docs.astral.sh/uv/), and Rust
+(`brew install rustup && rustup default stable`). The script checks these first and says what's
+missing.
+
+```sh
+ios/scripts/build_app.sh                                          # the iOS Simulator
+ios/scripts/build_app.sh --device --bundle-id io.github.yourname  # your iPhone, by cable
+```
+
+For an iPhone, add your Apple ID in Xcode (**Settings > Accounts**), connect the phone, tap
+**Trust This Computer**, and turn on **Settings > Privacy & Security > Developer Mode**. The
+bundle ID is a reverse-domain name you control. The keys in your `.env` go to the app's Keychain
+over the cable, never into the app itself; `--no-keys` skips that. The first build compiles
+several packages for iOS and takes a few minutes. **With a free Apple account, the app stops
+opening after 7 days.** Run the script again to renew it; your runs and keys are kept. The
+[iPhone app guide](docs/ios.md) has every step.
 
 ## How it works
 
@@ -344,7 +364,7 @@ The display name is Research Relay. The command is still `research` and the pack
 | Learn the project step by step | [Learning guide](docs/learning-guide.md), [glossary](docs/glossary.md), [learning journal](docs/learning-journal.md) |
 | Present it to a mentor | [Mentor walkthrough](docs/mentor-walkthrough.md), [submission guide](docs/submission-guide.md) |
 | Use it day to day | [Dashboard guide](docs/dashboard.md), [operations](docs/operations.md), [live setup](docs/live-setup.md) |
-| Use it on an iPhone | [Phone remote over Tailscale](docs/operations.md#use-research-relay-from-your-iphone), [iPhone app notes](docs/ios.md) |
+| Use it on an iPhone | [Phone remote over Tailscale](docs/operations.md#use-research-relay-from-your-iphone), [iPhone app guide](docs/ios.md) |
 | Understand the design | [Architecture](docs/architecture.md), [decision log](docs/decision-log.md), [design system](docs/design-system.md), [ICM paper notes](docs/icm-paper-notes.md) |
 | Judge a report | [Evaluation rubric](docs/evaluation.md), [report quality](docs/report-quality.md), [source guardrails](docs/source-guardrails.md) |
 | See what was tested and what went wrong | [Validation record](docs/validation.md), [Evidence failure](docs/evidence-debug.md), [quotation review](docs/evidence-review.md), [follow-up evidence](docs/followup-evidence.md) |

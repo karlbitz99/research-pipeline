@@ -1,9 +1,8 @@
-# Briefcase project for the iOS spike. Build steps: docs/ios.md.
-# Run every briefcase command from this folder with Python 3.13:
-#   uvx --python 3.13 briefcase run iOS
+# Briefcase project for the iPhone app. Build it with ios/scripts/build_app.sh; see docs/ios.md.
 [tool.briefcase]
 project_name = "research-relay"
-# Change this to a reverse-domain name you control before signing for a device.
+# A placeholder for the simulator. For an iPhone, build_app.sh --bundle-id overrides it with a
+# reverse-domain name you control.
 bundle = "com.example"
 version = "0.1.0"
 author = "Research Relay contributors"
@@ -27,6 +26,9 @@ sources = [
 # written by scripts/build_wheels.sh from uv.lock. --no-deps keeps pip from pulling in
 # hf-xet and sqlite-vec, which have no iOS wheels and are never imported.
 requires = []
+# build_app.sh makes these sizes from dashboard/static/icon.png. The launch screen shows the
+# icon centred on the same red as its background.
+icon = "build-inputs/icons/researchrelay"
 requirement_installer_args = [
   "--no-deps",
   "--find-links", "./build-inputs/wheels",
@@ -42,6 +44,7 @@ requires = [
   "fonttools==4.69.1",
   "std-nslog==1.0.3",
 ]
+splash_background_color = "#B5422A"
 # Let the WebView load the in-app server on 127.0.0.1, and show Documents in the Files app.
 info."NSAppTransportSecurity" = { NSAllowsLocalNetworking = true }
 info."UIFileSharingEnabled" = true
