@@ -19,7 +19,7 @@ For PDFs it also identifies the extracted page. Publication dates are not inferr
 retrieval dates or URL paths. Source content hashes are available under provenance details.
 
 **Inspect saved passage** opens the normalized source text at its segment marker.
-**Inspect evidence record** opens the generated evidence table. **Back to report** closes
+**Inspect evidence record** opens the generated evidence table. **Back to reading** closes
 the inspector without leaving the argument. A webpage's `p1-b2` marker identifies a
 normalized chunk, not the original site's second paragraph. Only PDF page numbers are
 presented as original document page locations.
@@ -27,19 +27,16 @@ presented as original document page locations.
 The server checks the citation/evidence/source IDs and exact excerpts, compares selected
 segments with the full saved source text, and checks that text against its Read approval
 hash. Unknown evidence IDs, altered quotes, or changed source files appear as provenance
-issues. These checks do not establish source independence, truth, or semantic support.
-Unread sources are excluded from the cited-source cards.
+issues. Unread sources are excluded from the cited-source cards.
 
-## Current editorial revision
+## Editorial revisions of older reports
 
-At the user's request, the pilot report was revised as `report.reviewed.md` using
-the six approved evidence records and four cited sources. It has an explicit main claim,
-supporting paragraphs, conclusion, bibliography, and an evidence-to-source table. Company
-self-reports, research in progress, institutional infrastructure, and historical context
-remain distinct. Research questions are not cited as findings, and missing confirmation
-is described as a limitation rather than a contradiction.
+Before schema 3, the model wrote reports as free-form Markdown. One such live report was later
+revised outside the pipeline as `report.reviewed.md`, using only its approved evidence records,
+to add an explicit main claim, supporting paragraphs, conclusion, bibliography, and an
+evidence-to-source table.
 
-The dashboard labels this as an **editorial revision**. It has not received a new model
+The dashboard labels a revision like this as an **editorial revision**. It has not received a new model
 review; the saved model audit applies to the original draft. **View original report**
 preserves access to the pipeline output, audit, and earlier wording. Downloading Markdown
 exports the version currently selected in the reader. Standard relative links in the
@@ -55,7 +52,7 @@ target of deterministic saved-response replay; the editorial revision is a separ
 
 ## Default for every new run
 
-New CLI and dashboard runs use schema 6 and `report_format: structured-v1`, including both
+New CLI and dashboard runs use schema 9 and `report_format: structured-v1`, including both
 offline fixtures and topic-independent live runs. No editorial sidecar or manual Markdown
 repair is required for the default report structure and source trail.
 
@@ -95,7 +92,7 @@ repair is required for the default report structure and source trail.
 narrative of `draft.md`, above `<!-- report-provenance:start -->`. The region from that marker
 through `<!-- report-provenance:end -->` is regenerated on approval/export; metadata fixes
 belong in the reviewed upstream source catalog, not in invented reference entries. Standard
-relative file links work in Obsidian. The dashboard additionally navigates to normalized
+relative file links work in any Markdown viewer. The dashboard additionally navigates to normalized
 source segment markers; HTML segment IDs do not claim original webpage paragraph numbers.
 
 Unknown passage or evidence IDs receive at most one feedback retry, counted against the
@@ -110,7 +107,8 @@ traces follow-up questions from their sources to the report. Schema 8 excuses a 
 text doesn't match its own title, lets Evidence release a pick with nothing usable, with a
 reason, and keeps a "nothing relevant found" claim out of the evidence. Schema 9 gives each
 evidence record a plain-English title shown beside its ID. See the
-[core fixes plan](core-fixes-plan.md). Existing runs and replays retain their original trusted runtime and frozen prompts. A
+[roadmap](roadmap.md). Existing runs and replays retain their original trusted runtime and
+frozen prompts. A
 version-2 run shows **Create automated copy**, which inherits its approved Scope and matching
 saved responses while using the new defaults. Its original report and approvals stay intact.
 New schema prompts generally need new Evidence/Draft responses in live mode; a live copy
@@ -124,11 +122,9 @@ uv run --no-editable research demo --topic urban-trees --auto-approve
 uv run --no-editable research replay RUN_ID
 ```
 
-Open `runs/RUN_ID/report.md` in the dashboard or Obsidian and inspect `traceability.json`.
-All 146 tests pass, including both topics, malformed IDs, retries, citation/structure damage,
-follow-up retention, edited narrative, old runtime compatibility, and deterministic replay.
-The new schemas have mocked live-boundary coverage; a paid live smoke run was not performed
-for this change. See [the validation record](automatic-reports-validation.json).
+Open `runs/RUN_ID/report.md` in the dashboard and inspect `traceability.json`. The tests cover
+both topics, malformed IDs, retries, citation and structure damage, follow-up retention, edited
+narrative, old-runtime compatibility, and deterministic replay.
 
 These mechanisms automate structure and provenance, not judgment. A real source passage
 can still be misinterpreted, irrelevant, biased, or insufficient to establish the main claim.
@@ -136,14 +132,13 @@ Semantic review and the default human review gates remain necessary.
 
 ## Learning exercise
 
-Read the main claim and explain which evidence IDs support it. Choose one manufacturing
-paragraph and identify its point, supporting excerpt, interpretation, and limitation.
-Then inspect the Brookings citation and verify its PDF page and saved segment. Finally,
-check that the conclusion synthesizes the body rather than adding a new fact.
+Open the [architecture example report](../examples/architecture/report.md). Read the main
+claim and explain which evidence IDs support it. Choose one supporting paragraph and identify
+its point, supporting excerpt, interpretation, and limitation. Follow one citation to its saved
+segment. Finally, check that the conclusion synthesizes the body rather than adding a new fact.
+To practice with PDF page labels, work through
+[milestone 3](learning-guide.md#milestone-3--follow-a-document-into-evidence) first.
 
-Ask: How many independent sources support each point? Does a source describe an invention,
-an integration, ongoing research, or institutional context? What does the exact quotation
+Ask: How many independent sources support each point? Does a source report its own work,
+summarize someone else's, or describe research still in progress? What does the exact quotation
 leave uncertain? Can someone reach the source passage without trusting the model's summary?
-
-See [validation](report-traceability-validation.json) for automated checks, browser checks,
-and preservation of the original run's hashes and usage.

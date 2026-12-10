@@ -1,498 +1,317 @@
-# Research Relay: local dashboard
+# Using the dashboard
 
-The dashboard lets you ask a question, see the six-stage pipeline, inspect evidence,
-edit handoffs, approve work, and read the final report. It uses the existing LangGraph
-runtime and run directories. It does not introduce a second research implementation.
+The dashboard is a page in your browser for running Research Relay. You can ask a question,
+watch the six stages, review and edit each handoff, approve it, and read the finished report.
+It drives the same pipeline and run folders as the command line. How it is built is described
+in [architecture](architecture.md#the-dashboard); its visual and wording rules are in the
+[design system](design-system.md).
 
-## Follow the baton
-
-The straight relay track shows six research legs: Scope, Discover, Read, Evidence,
-Draft, and Verify. Each leg has its own runner, and the one holding the gold baton is the
-actual pending stage, even when you select another stage to inspect its work. The runner
-waits at the start of its leg, runs while its stage works, and reaches the next exchange zone
-when the work is ready for review. There the next runner reaches back for the baton;
-**Approve & pass baton** validates the handoff, and the next runner takes off. Runners who
-have finished raise a fist at the zone where they handed over. When a rerun or a search for
-more sources returns to an earlier leg, the later runners turn round and jog back to their
-starts. Approval brings the track into view so you can watch the pass, then takes you to the
-next stage's content, or to the error if the stage failed. Scrolling, clicking, or typing
-first keeps you where you are. The finish stays on the track, with the report just below.
-Failed work leaves the runner standing with the baton until you resolve the issue. Only a
-completed run crosses the finish line, where the whole team celebrates.
-
-The counter shows approved stages, not elapsed time or a research-quality score. A
-follow-up reopens Discover, Read, and Evidence, and source recovery reopens Discover and
-Read, so the counter drops back. The track says when this happens; earlier approvals stay
-saved in the run's `reviews/` folder.
-The six legs under the track are also the stage buttons. Select one to inspect its work;
-this never moves the baton. All six fit on a phone without sideways scrolling. Your system's
-reduced-motion setting stops the runners moving and pulsing: each one simply appears in its
-current place and pose, with the written status unchanged. The runners are inline SVG drawn
-by `app.js`. No sounds, external fonts, images, or animation libraries are loaded.
-
-## Find your way around
-
-- **Runs** are listed in the sidebar under **On the track**, **Waiting for you**, and
-  **Finished**. Switch between **Research** and **Demos & replays**, or search by question.
-  A search covers every run. On a phone, **Runs** opens the list.
-- **The stage panel** has **Overview**, **Artifacts**, and, when the run is complete,
-  **Report**. The review buttons stay at the bottom of the window while work is pending,
-  except on very small or short screens.
-- **The side column** holds the scoreboard (usable sources, evidence records, and requests
-  used against their caps), **Review activity** with what each step used, and **Run details**
-  with the run ID, model, tokens, cost, generation, and runtime. It moves below the stage panel on narrower windows.
-- **Appearance**, at the foot of the sidebar, offers **Match system**, **Light**, and **Dark**.
-  The choice is saved in this browser.
-- **How the relay works** opens a five-step guide. Use **Next**, **Back**, or the arrow keys.
-- **Clean up history** removes runs you no longer want in the list. See
-  [Clean up your history](#clean-up-your-history).
-
-The visual and wording rules are in the [design system](design-system.md).
-
-For front-end state regression checks, run `node --test tests/test_relay.cjs`.
-The pytest suite runs these checks automatically when Node is available; Node is not
-required to use the dashboard.
-
-The display name is Research Relay. Existing `research` CLI commands, package names,
-stage directories, and saved runs keep their identifiers for compatibility.
+![A Read review: the relay track, the stage panel, and the scoreboard](images/dashboard-review.png)
 
 ## Start and stop
 
-From the repository root, after `uv sync --locked --no-editable`:
+From the project folder, after `uv sync --locked --no-editable`:
 
 ```sh
-# Offline demos and existing run inspection; no credentials needed.
+# Offline demos and saved runs; no keys needed.
 uv run --no-editable python dashboard/server.py
 
-# Live research with the keys and profile already saved in .env.
+# Live research with the keys saved in .env.
 uv run --env-file .env --no-editable python dashboard/server.py
 ```
 
-Open **http://127.0.0.1:8765**. Keep the terminal running. Stop with **Ctrl+C**.
-If port 8765 is occupied, add `--port 8766` and open the printed address instead.
-The server binds only `127.0.0.1`; it is intended for one user on this computer.
-To use it from your iPhone over your own private Tailscale network, add `--allow-host`.
-See [Use Research Relay from your iPhone](operations.md#use-research-relay-from-your-iphone)
-for setup, and read its security note first.
+Open **http://127.0.0.1:8765** and keep the terminal running. Stop with **Ctrl+C**. If port 8765
+is taken, add `--port 8766` and open the address it prints. The server only listens on
+`127.0.0.1` and is meant for one person on this computer. To open it from your iPhone, see
+[Use the dashboard from your iPhone](phone-remote.md).
 
 The dashboard reads the same `HF_TOKEN`, `SERPAPI_API_KEY`, `HF_MODEL_ID`, and `HF_PROVIDER`
-variables as the CLI. The browser sees only key-presence booleans and the model profile.
-Loaded keys do not establish service compatibility or account credit: a successful live
-response is still required. New live runs default to the tested setup profile
-`Qwen/Qwen3-32B:deepinfra`, SDK provider `auto`, unless environment settings override it.
-Existing runs retain their saved settings.
+settings as the command line. The browser only learns whether each key is set, and the model
+name. New live runs use `Qwen/Qwen3-32B:deepinfra` with provider `auto` unless your settings
+say otherwise. A key being set doesn't show that the account has credit; the first live reply
+does.
 
-## A guided demonstration
+## Find your way around
 
-1. Choose **Try demo** under **LangGraph + ICM**. Leave the review checkbox selected.
-   A new run appears in the sidebar and pauses at Scope. Its banner identifies it as
-   scripted; the fixture cannot answer a new question through fresh research.
-2. Inspect Scope's subquestions, queries, and selection criteria. Choose **Edit handoff**
-   and change the scoped question or a subquestion in the form, then **Validate & save**.
-   An invalid record is rejected, the saved original stays, and your typing is kept so you
-   can correct it. Scope and Evidence have forms; **Edit as JSON** opens the file itself.
-   Other handoffs open as text.
-3. Choose **Approve & pass baton**. The review controls stay at the bottom of the window on
-   long handoffs. Discover shows each selected and reserve source with its search snippet.
-   Snippets remain discovery metadata; the next stage fetches and extracts the source text.
-   To add a reserve, choose **Use this source**. It becomes your pick, marked **Your pick**:
-   Read downloads it along with the selected sources, Evidence must quote it, and the Draft
-   must cite it. **Move to reserves** takes a selected source off the list. Each click saves
-   `02_discover/sources.json`, so the approval records it as your edit. Runs made before
-   schema 5 stop reading once coverage is met, so there the buttons only change the order.
-4. Approve Discover, then inspect Read's **extracted text**. Paragraph/page markers
-   identify passages. The fixture uses synthetic Markdown sources; a real PDF can be
-   supplied through the CLI input option or **Add PDF or Markdown** at Read review.
-   Read also displays `coverage.json`: usable count, distinct origins, failures, and omissions.
-   Each source shows how much text Evidence can use. **Very little text · not counted** marks
-   a source with fewer than 1,200 characters in full sentences and shows its opening words, so
-   a cookie banner or catalogue page is easy to spot. Runs made before schema 4 show **Very
-   little text** under 1,500 characters as a warning only. Demo sources are brief on purpose
-   and are never marked. Open a source's text to see which segments go to Evidence. Choose
-   **Add to Evidence** on one that was left out; ranking may drop another to make room.
-5. Approve Read. Evidence shows each claim, its kind, source ID, segment, exact excerpt,
-   explanation, and remaining gaps. Open `evidence.json` to inspect the validated record.
-   **Quote found in source · claim not checked** means only that the quoted words appear in
-   the cited passage. Claim and quote sit side by side so you can compare them yourself.
-   To change the records, choose **Edit handoff**. The form can reword a claim, pick a
-   different saved passage, and remove or add records.
-6. Approve Evidence. The draft appears on its review page; select a marker such as `[E1]` to
-   compare that sentence with its evidence. Approve it to reach Verify. Verify combines
-   deterministic citation checks and advisory semantic review. Approve Verify to finish.
-7. Completing Verify automatically opens the rendered **Report** tab. Opening an existing
-   completed run does the same. Use **Read report** to return after inspecting a stage. Click an evidence citation, follow its source link, and compare
-   the quoted passage. The report also links the source library, evidence, and audit.
-8. Select **Replay saved responses**. A separate run reproduces the saved report without
-   live services. To demonstrate revision history, select a completed stage and **Rerun**
-   it. A dialog explains dependent-output invalidation and lets you review the model-call
-   cap, search cap, output tokens per reply, and, on schema-7 and later runs, the output-token
-   ceiling. Choose **Start stage rerun** to execute.
-   Earlier revisions remain under `history/`. Request counts are cumulative across reruns.
-   Previous settings are archived before a limit change; the new execution generation
-   preserves replay of the active run without changing upstream approvals.
+**The track.** Six runners stand for the six stages: Scope, Discover, Read, Evidence, Draft, and
+Verify. The one holding the gold baton is the stage that has the work. A runner runs while its
+stage works and waits at the exchange zone when the work is ready for review. **Approve & pass
+baton** checks the handoff and the next runner takes off. If a rerun or a search for more
+sources goes back to an earlier stage, the later runners jog back to their starts. A failed
+stage leaves its runner standing with the baton. Only a finished run crosses the finish line.
 
-Repeat with **Urban trees & summer heat** to show that the workflow supports two topics.
-For a fast automatic demonstration, uncheck **Pause for my review at each stage** before
-choosing a demo. Automatic mode still validates each handoff. Its **Pause after current
-stage** control waits for the active operation to return and stops before the next approval.
+The counter shows approved stages, not time or quality. It drops back when a follow-up reopens
+Discover, Read, and Evidence, or source recovery reopens Discover and Read. Earlier approvals
+stay saved in the run's `reviews/` folder. After an approval, the page scrolls to the next
+review or error, unless you scroll, click, or type first. Your system's reduced-motion setting
+stops the runners moving.
 
-Explain back: What did your Scope edit change downstream? What does an exact excerpt
-check prove? What does it leave uncertain? Why does a saved replay differ from fresh research?
+**The rest of the page:**
+
+- **Runs** are in the sidebar under **On the track**, **Waiting for you**, and **Finished**.
+  Switch between **Research** and **Demos & replays**, or search every run by its question. On a
+  phone, **Runs** opens the list.
+- **The six legs** under the track are also stage buttons. Selecting one shows its work and
+  never moves the baton.
+- **The stage panel** has **Overview**, **Artifacts**, and, once the run is complete, **Report**.
+  The review buttons stay at the bottom of the window while work is waiting for you.
+- **The side column** holds the scoreboard (usable sources, evidence records, and requests used
+  against their caps), **Review activity**, and **Run details**. On narrower windows it moves
+  below the stage panel.
+- **Appearance**, at the foot of the sidebar, offers **Match system**, **Light**, and **Dark**.
+- **How the relay works** opens a five-step guide.
+- **The address** ends in `#run=RUN_ID`, so you can bookmark a run or open one by its ID.
+
+## Try a demo
+
+The demos run the real workflow with scripted answers and made-up sources. They need no keys
+and make no outside calls, but they can't research a new question.
+
+1. Under **Practice laps**, choose **Try demo** on **LangGraph + ICM**. Leave **Pause for my review
+   at each stage** checked. The run pauses at Scope, with a banner saying it is scripted.
+2. **Scope.** Read the subquestions, searches, and selection criteria. Choose **Edit handoff**,
+   change the question or a subquestion, then **Validate & save**. An invalid edit is rejected,
+   the saved file stays as it was, and your typing is kept so you can fix it. Scope and Evidence
+   open as forms; **Edit as JSON** opens the file itself. Other handoffs open as text. Then
+   choose **Approve & pass baton**.
+3. **Discover.** Each selected and reserve source is listed with its search snippet. The snippet
+   is only what the search engine showed; Read fetches the real text. **Use this source** adds a
+   reserve as **Your pick**: Read downloads it along with the selected sources, Evidence must
+   quote it, and the Draft must cite it. **Move to reserves** takes a selected source off the
+   list. Each click saves `02_discover/sources.json`, so the approval records it as your edit.
+4. **Read.** Open a source's **extracted text**. Markers such as `p1-b2` identify passages. Read
+   also shows `coverage.json`: how many sources are usable, how many different sites they come
+   from, and what failed. Each source shows how much text Evidence can use, and which segments
+   were sent or left out. Choose **Add to Evidence** on a segment that was left out; another may
+   drop out to make room. **Add PDF or Markdown** adds your own document in a guarded copy of
+   the run.
+5. **Evidence.** Each card shows the evidence title, the claim, its kind, the source, the
+   segment, the exact quote, and an explanation, plus the gaps that remain. **Quote found in
+   source · claim not checked** means only that the quoted words appear in the cited passage, so
+   claim and quote sit side by side for you to compare. **Edit handoff** opens a form where you can
+   reword a claim, correct a title, pick a different saved passage, or remove and add records.
+6. **Draft.** Select a marker such as `[E1]` to compare a sentence with its evidence. You can
+   edit the prose of `draft.md`; the references and evidence trail at the end are rebuilt from
+   the approved records.
+7. **Verify.** It combines Python's citation checks with the model's review, which is advice
+   only. **Approve & finish** completes the run and opens the **Report** tab.
+8. **Replay and rerun.** **Replay saved responses** rebuilds the report in a separate run with
+   no outside calls. To show revision history, select a finished stage and choose **Rerun**. The
+   dialog explains which later outputs are cleared and lets you change the request caps and
+   output-token limits before **Start stage rerun**. Earlier versions stay under `history/`, and
+   request counts add up across reruns.
+
+Repeat with **Urban trees & summer heat** to show a second topic. For a quick automatic run,
+uncheck **Pause for my review at each stage** before choosing a demo. Automatic mode still
+checks every handoff, and **Pause after current stage** stops it before the next approval.
 
 ## Ask a new question
 
-Choose **New research**, enter a question, pick who the report is for, then **Start research**.
-The audience list runs from a curious reader or a middle school student to a researcher or a
-policymaker. **Someone else…** lets you describe the reader in your own words. The Draft writes
+Choose **New research**, enter a question, choose who the report is for, then **Start
+research**. The audiences run from a curious reader or a middle school student to a researcher
+or a policymaker, and **Someone else…** lets you describe the reader yourself. The Draft writes
 for that reader.
-Arbitrary questions require live mode and both keys. Queries and readable source text
-are sent to the configured services; do not put confidential material into a question
-unless those services are appropriate for it. See [live setup](live-setup.md).
 
-New runs target **3 usable sources**, with caps of **10 candidates**, **8 distinct processed
-sources**, **8 download attempts**, **5 searches**, **8 model requests**, and **4,000 output
-tokens per model reply**. Expand **Request limits & usage** to adjust them. The live CLI
-uses the same source policy and reply allowance but defaults to 16 model requests.
+New questions need live mode and both keys. Your question and the readable source text are
+sent to Hugging Face and SerpApi, so don't include anything confidential that shouldn't go to
+those services. See [live setup](live-setup.md).
 
-**Output tokens per reply** covers three research questions: the approved Scope's subquestions
-plus any follow-up questions F1, F2…. Evidence and Draft get a third more for each question
-beyond three, up to **Output token ceiling** (8,000 by default, at most 16,000); five questions
-give 6,667. Scope and Verify keep the set budget. Set the ceiling equal to the per-reply
-budget to turn growth off. The scoreboard's **Reply budget** line shows what Evidence and
-Draft get now, and **Run details** spells out the rule. Runs made before schema 7 show one
-budget for every stage, because their saved runtime sends one. The
-low-level `Settings` and offline demo retain a 2,000-token default. Existing runs retain
-saved settings. Fixture demos cap their target at two authored sources and explicitly do
-not evaluate real origin diversity or research quality.
+New runs aim for **3 usable sources**, with caps of **10 candidates**, **8 sources processed**,
+**8 download attempts**, **5 searches**, **8 model requests**, and **4,000 output tokens per
+reply**. Expand **Request limits & usage** to change them. Evidence and Draft get more output
+tokens when there are more than three research questions, up to **Output token ceiling**; the
+scoreboard's **Reply budget** line shows what they get now. The rule is explained under
+[Reply budget](operations.md#reply-budget).
 
-Discover pools results from all permitted planned queries, deduplicates and ranks them,
-then shows selected sources and reserves. Ranking is a visible relevance/domain heuristic;
-review it yourself. Read tries every selected source, then uses the reserves in order only to
-replace one that fails, until coverage is met. A reserve you add with **Use this source** is
-your pick: Evidence must quote at least one passage from it, on top of the usual six, and the
-Draft must cite it. If a pick can't be read, Read's coverage notes say so. In a follow-up,
-sources already read stay. Runs made before schema 5 stop reading once coverage is met, so
-there order decides what gets read and the buttons only change the order. A failed
-page consumes a distinct-source slot and its actual download attempts, but does not count
-as a usable source. Retries share the download budget. Cached
-responses do not consume a new request. See [the exact source policy](source-guardrails.md).
+Discover pools the results of all planned searches, removes duplicates, ranks them, and shows
+the selected sources and reserves. The ranking is a visible rule of thumb, so check it. Read
+tries every selected source, then uses reserves in order only to replace one that fails. A
+failed page still uses up a source slot and its download attempts. See
+[source guardrails](source-guardrails.md) for the full policy.
 
-A search-limit note means planned queries were omitted under this run's configured cap.
-It is saved discovery metadata, separate from the SerpApi account quota. Raising the cap
-and rerunning Discover can execute omitted queries and invalidates dependent outputs. Five
-searches can accommodate three initial queries and two later queries; acquisition recovery
-and Evidence follow-up compete for the same remaining budget. There is no unlimited loop.
+A **search limit** note means some planned searches were skipped because of this run's search
+cap, not your SerpApi quota. Rerunning Discover with a higher cap runs them and clears the later
+stages. Source recovery and the Evidence follow-up share the same remaining searches.
 
-If Read has too few usable sources or insufficient origin diversity, even automatic mode
-pauses. Choose **Find replacement sources** for one bounded acquisition recovery round,
-**Add PDF or Markdown** for a new copy with an explicit local input, or **Continue with
-limited coverage** and enter a reason. It is disabled only when no source has readable text.
-The decision is tied to the current source content; changing the handoff requires review
-again. Counts and distinct origins do not prove relevance, independence, or truth.
+Opening a saved live run doesn't run anything. Approve, Retry, Rerun, and Start are always
+your own actions.
 
-Older runs explain that they use their original runtime and offer **Create guarded copy**. Their original runtime
-and files remain available for resume/replay. A guarded copy inherits the approved Scope,
-records that provenance, and reuses matching saved responses. New counters start at zero
-because it is a separate run. Review the proposed limits, create the copy, then inspect
-Discover before approving public downloads. Adding a local document follows the same
-copy flow; it never silently changes an original run's snapshotted brief. PDF/Markdown
-uploads must be nonempty and at most 10 MB. Live Evidence sends their selected text to the
-configured inference provider when you approve Read.
+## When Read finds too few sources
 
-**Model calls and output tokens measure different things.** A run can have unused model
-calls while a reply is cut off at its output-token allowance. In that case, the dashboard
-diagnoses incomplete JSON from the saved response and reported token usage. It suggests
-**Adjust limits & rerun**, which starts a new generation with the larger allowance. A
-plain retry of the same request can reuse the same malformed response from the cache.
+If Read has too few usable sources, or they all come from one site, the run pauses even in
+automatic mode. You have three choices:
 
-When both replies were complete but the stage's checks rejected them, the dashboard says so
-instead: it shows the tokens each reply used against its budget, so you can see a larger
-budget would not help, and each attempt's rejection reason. A Draft that must cite a
-reviewer pick or an answered follow-up question, for example, needs usable evidence for it;
-fix that at Evidence, then retry.
+- **Find replacement sources** runs one more round of searching and downloading.
+- **Add PDF or Markdown** creates a guarded copy of the run with your document added. The copy
+  inherits the approved Scope and saved responses; the original run is unchanged. Files must
+  not be empty and can be up to 10 MB.
+- **Continue with limited coverage** goes on with what you have. You must give a reason. It is
+  disabled only when no source has readable text.
 
-From schema 8, a Read source whose saved text doesn't match its title and search preview is
-marked **Doesn’t match its title · not counted**, with the opening of what was saved. At the
-Evidence gate, a pick the model found nothing usable in is listed as set aside with its reason.
-The Evidence form's **Your picks with nothing usable** sets one aside by hand, with a reason, or
-unticks the model's; approving accepts the list.
-The Evidence contract now asks for at most six concise records and exact contiguous
-excerpts; remaining coverage gaps must stay visible.
+Read marks a web page **Very little text · not counted** when it has fewer than 1,200 characters
+in full sentences, and shows its opening words, so a cookie banner or catalogue page is easy to
+spot. It marks a page **Doesn’t match its title · not counted** when the saved text has little in
+common with its title and search preview, which usually means the site saved its home page
+instead of the document. Both stay available to Evidence; they just don't count. Your own
+documents and the demo sources are never marked.
 
-Progress comes from the saved manifest, review decisions, artifact inventory, and actual
-background-job status. It is not an estimated percentage or token stream. A short stage
-may finish between polls (approximately 1.8 seconds). **Complete** means its handoff was
-approved. **Review needed** means generated output is waiting for you. A queued stage has
-not yet produced a current handoff. Inaccessible/partial sources and unresolved gaps are
-shown in their saved records rather than hidden.
+## Correct the evidence
 
-Changing `#run=RUN_ID` in the address bar opens that run, after asking about unsaved edits.
-**Review activity** lists every approval with its generation and round. In a live run, each
-step also shows what it used: model calls (with retries), tokens and their cost, searches, and
-downloads. A step waiting for review, or one that stopped with an error, is listed too. **Used
-so far** at the top adds them up. The cost is what Hugging Face reports with each reply.
-SerpApi bills by plan, so searches aren't priced unless you add `SERPAPI_COST_PER_SEARCH`
-(dollars per search, for example `0.015`) to `.env` and restart the dashboard.
+**Titles.** Each evidence card has a short plain-English title, such as "Street trees cut nearby
+summer air temperatures by about 2°C". The model writes it; it is a summary, not a quote, and
+nothing checks it against the source. Edit it in the record's **Title** field. Saving refuses a
+title that is empty, longer than about 12 words or one line, only an ID, the whole quote, or a
+statement that the passage has nothing relevant. The approved title appears next to the ID
+("E3 — title") in the report, the source cards, and the citation inspector.
 
-Opening an existing live run does not execute it. Approve, Retry, Rerun, and Start are
-explicit actions. The previously verified live run can still require more requests to
-reach a report; a successful Scope response alone is not end-to-end live validation.
+**Quotes that don't match.** Evidence shows how many quotes were found in their cited segment.
+A failing card shows the cited segment next to the proposed quote. Choose **Edit evidence
+handoff**, correct the quote or remove the item and record the gap, then **Validate & save**.
+Approval stays disabled while any quote fails. If an earlier approval left Evidence marked
+**Needs attention**, choose **Reopen Evidence review**. It restores the review without any
+model or search calls.
 
-## Read and correct evidence titles
+**Your picks with nothing usable.** If the model found nothing relevant in a source you picked,
+it lists the pick as set aside, with its reason. In the Evidence form, **Your picks with
+nothing usable** lets you set one aside yourself, with a reason, or untick the model's.
+Approving accepts the list. A claim that a passage has nothing relevant is never accepted as
+evidence.
 
-From schema 9 each evidence card has a **Title**: a short plain-English line saying what its
-quote shows, such as "Street trees cut nearby summer air temperatures by about 2°C". The
-model writes it at Evidence; it is a summary, not a quote, so the card labels it that way and
-nothing checks it against the source text. To change one, choose **Edit handoff** and edit
-the record's **Title** field. Saving refuses a title that is empty, longer than one line or
-about 12 words, only an ID, the quote copied whole, or one that says the passage has nothing
-relevant. A new record you add needs a title too. The approved title follows the ID into the
-report ("E3 — title"), the source cards under **Trace claims to sources**, and the citation
-inspector, and a follow-up keeps it as approved. Runs made before schema 9 have no titles; their
-cards and report show the ID alone, and their evidence form has no title field.
+**After a follow-up or rerun.** When Evidence is replaced, the stage shows how many earlier
+approved records are unchanged. **Inspect approved Evidence** shows the saved approval, and
+**Restore approved records** brings it back after checking it against the current source text.
+Restoring makes no calls and doesn't approve anything.
 
-## Correct a quotation failure
-
-Evidence shows how many quotes were found in their cited source segment. A failing card
-shows the cited source segment alongside the proposed quote. Inspect the source, choose
-**Edit evidence handoff**, correct the quote or remove unsupported evidence and record the
-gap, then **Validate & save**. Approval stays disabled while citation errors exist. Exact
-matching establishes provenance, not that the claim is true or follows from the excerpt.
-
-If an earlier approval attempt left Evidence marked **Needs attention**, choose **Reopen
-Evidence review**. This preserves the failed handoff and error and restores the existing
-review gate without model/search calls or approval. It is available only for a saved failed
-review checkpoint, not failed generation. The original model response remains unchanged.
-See the [worked quotation investigation](evidence-review.md).
-
-When a follow-up or rerun replaces Evidence, the stage shows how many earlier approved
-records remain unchanged. Choose **Inspect approved Evidence** to compare the saved
-snapshot, or **Restore approved records** to recover it explicitly. Restoration validates
-the approved snapshot against current source segments, archives the current candidates,
-and keeps new source text and open questions. It does not approve Evidence or make calls.
-Review and add any new-source findings yourself. A stale candidate hash or invalid old
-citation blocks restoration. See the [follow-up investigation](followup-evidence.md).
-
-## Choose whether to search again after Evidence
+## Search again after Evidence
 
 Evidence may suggest up to two more searches for the gaps it found. They are listed above the
 evidence cards.
 
-- **Approve & pass baton** always goes on to Draft. The suggested searches move to the gaps as
-  "Unperformed follow-up suggestion", so they reach the report. Review activity says
-  **follow-up skipped** when that was the only change.
-- **Search again first** saves this Evidence, returns to Discover once, and runs the searches.
-  It appears only while the follow-up round, source slots, and request caps allow it.
+- **Approve & pass baton** always goes on to Draft. The suggested searches become gaps marked
+  "Unperformed follow-up suggestion", so they reach the report.
+- **Search again first** saves this Evidence, goes back to Discover once, and runs the
+  searches. It appears only while the follow-up round and request caps allow it.
 
-This choice is part of the dashboard's approval. An automatic run, and
-`research review RUN_ID --approve` on the command line, still run the suggested searches once.
-To prevent that, clear **Follow-up searches** in the Evidence form before approving.
+This choice exists only in the dashboard. An automatic run, and `research review RUN_ID
+--approve` on the command line, still run the suggested searches once. To prevent that, clear
+**Follow-up searches** in the Evidence form before approving.
 
-## Trace follow-up questions
+## Follow-up questions
 
-Each search that **Search again first** runs becomes a follow-up question, numbered F1, F2…
-in the order it ran. Each has its own color and symbol: ◆ F1, ▲ F2, ■ F3, ● F4, ★ F5, ⬢ F6.
-The F number is always shown next to the mark, so color is never the only cue. The suggested
-searches above the evidence cards show the number each would get.
+Each search that **Search again first** runs becomes a follow-up question, numbered F1, F2… Each
+has a color and a symbol, ◆ F1, ▲ F2, ■ F3, ● F4, ★ F5, ⬢ F6, always shown with its number so
+color is never the only cue.
 
-From Discover onward, a **Follow-up questions** panel lists each question with its trail: how
-many sources its search found and read, which evidence answers it, and where the draft cites
-that evidence. Select a question to follow it. Source cards found for it, evidence that
-answers it, and report paragraphs that cite that evidence are highlighted, and a notice says
-how many match. **Show everything** clears the selection.
+From Discover on, a **Follow-up questions** panel lists each question with its trail: how many
+sources its search found and read, which evidence answers it, and where the draft cites that
+evidence. Select a question to highlight its sources, evidence, and report paragraphs; **Show
+everything** clears the selection.
 
-- **Discover and Read:** source cards say **Found for F1** when that search found them.
-- **Evidence:** cards say **Answers F1**, and which question their source was found for. The
-  model proposes the answers; correct them with the checkboxes under **Answers these follow-up
-  questions** in the evidence editor. An unknown ID blocks approval.
-- **Draft, report, and PDF:** paragraphs and list items that cite an answer start with its
-  mark. The report's **Follow-up questions** section, before the references, lists each
-  question with its sources, its answers, and the sections that cite them, or says it is still
-  open. References and the citation inspector carry the same marks, and **Save as PDF** keeps
-  their colors.
+- **Discover and Read:** source cards say **Found for F1**.
+- **Evidence:** cards say **Answers F1**. The model proposes the answers; correct them with the
+  checkboxes under **Answers these follow-up questions**.
+- **Draft, report, and PDF:** paragraphs that cite an answer start with its mark, and the
+  report's **Follow-up questions** section lists each question with its sources, answers, and
+  the sections that cite them, or says it is still open.
 - **Verify** lists a question with no approved answer, or whose answers the report no longer
   cites, as a limitation.
 
-Runs made before schema 6 have no follow-up questions, so the panel doesn't appear.
+## Read and save the report
 
-## Read rendered Markdown
+Finished runs open the **Report** tab. **Read report** returns to it from any stage. **Show
+Markdown source** shows the saved text and **Show rendered view** returns.
 
-Completed runs open the **Report** tab automatically, including when a run finishes while
-its page is open. Headings, paragraphs, lists, and citation links render as a document.
-Choose **Show Markdown source** to inspect the saved text and **Show rendered view** to
-return. Citation links open the matching Evidence/source artifacts. Open editors are
-preserved during polling; completion does not discard unsaved edits.
+Select a citation such as **E1** to open the source inspector: the evidence title, the exact
+quote, the source title and link, its ID, the retrieval date, and the saved segment. PDF
+citations include the page. **Inspect saved passage** opens the source text at that segment,
+and **Back to reading** closes the inspector. The source cards under **Trace claims to sources**
+group cited evidence by source; a source that wasn't read never counts as support.
 
-The current pilot model draft omitted its Markdown line breaks. A reading copy under
-`factory/report-presentation.json` repairs whitespace only. The server uses it only when
-its source hash matches `report.md` and all non-whitespace characters are identical.
-Malformed, stale, or content-changing copies are ignored. The original report and replay
-remain intact, including all semantic-review warnings and limitations. The toolbar offers
-**Download original** and **Download reading copy** when this formatted copy is available;
-ordinary reports use **Download Markdown**. Rendering does not call any research service.
+The rendered report uses everyday words for the engine's notes. For example, "82 segments
+omitted by lexical context selection" reads as "82 passages were left out to stay within the
+model's length limit". Only the display changes; `report.md` and downloads keep the saved
+wording.
 
-The rendered report, the Draft overview, and the PDF say the engine's notes in everyday words:
-"82 segments omitted by lexical context selection" reads as "82 passages were left out to stay
-within the model's length limit", **Pipeline audit** reads as **The model's review (advice
-only)**, and retrieval timestamps read as dates. Only the display changes; `report.md`,
-**Show Markdown source**, the handoff files, and downloads keep the saved wording.
-`tests/test_dashboard.py` fails if the engine's wording changes without the dashboard.
+Once Verify is approved, **Save as PDF** opens the browser's print window with just the report,
+in dark ink on white, and a short note on how it was checked. Links to files on this computer
+are left out because a PDF can't open them. In Safari, use the **PDF** menu in the print window.
+In the iPhone app, **Save as PDF** opens the share sheet instead.
 
-Once Verify is approved, Verify and the report toolbar offer **Save as PDF**. It opens the
-browser's print window with only the report, in dark ink on white, followed by a short note on
-how it was checked. Links to files on this computer (**Saved source text**, **Evidence record**,
-the source library) are left out because they can't be opened from a PDF. Choose **Save as PDF** there (in Safari, the **PDF** menu at the bottom).
-The browser's own PDF keeps links and any language in the report.
-In the iPhone app, **Save as PDF** makes the PDF with the same layout and opens the share sheet;
-see [Saving reports](ios.md#saving-reports).
-See the [rendering checks](report-rendering-validation.json).
+Some older reports have extra reading versions; see [Older runs](#older-runs).
 
-## Follow claims back to sources
+## Usage and cost
 
-The report outline links to the main claim, supporting paragraphs, conclusion, and
-references. Select an **E1**-style citation to open a source inspector with the exact excerpt,
-source title/URL, source ID, retrieval date, and saved segment. PDF citations include their
-page. The inspector's heading gives the evidence title, and pointing at a citation shows it.
-Inspect the saved passage at its normalized marker or return directly to the report.
-The source cards group cited evidence by source; an unread candidate is never counted as
-support. Exact matching and snapshot checks establish provenance, not semantic truth.
+**Review activity** lists every approval with its generation and round. In a live run, each step
+also shows what it used: model calls (with retries), tokens and their cost, searches, and
+downloads. **Used so far** adds them up. The cost is what Hugging Face reports with each reply.
+SerpApi bills by plan, so searches show no price unless you add `SERPAPI_COST_PER_SEARCH`
+(dollars per search, for example `0.015`) to `.env` and restart the dashboard.
 
-The current pilot **editorial revision** is selected by default while its source and
-evidence hashes match. **View original report** returns to the original pipeline output;
-**Download Markdown** downloads whichever version is selected. The editorial revision has
-not received a new model review. Its main claim, supporting analysis, conclusion, references,
-and evidence table were written from approved records without more API calls. See
-[report quality and traceability](report-quality.md).
-
-## How the layers connect
-
-```mermaid
-flowchart TD
-    UI[Browser: question, stage view, review editor] -->|same-origin local API| HTTP[Loopback Python server]
-    HTTP --> Q[Single background worker]
-    Q --> RT[Existing Runtime and per-run lock]
-    RT --> LG[LangGraph stages and separate review nodes]
-    LG <--> DB[SQLite checkpoints]
-    LG --> ICM[Declared ICM context and stage contracts]
-    LG <--> FILES[Run artifacts, reviews, recordings, report]
-    LG -->|live mode only| API[Hugging Face, SerpApi, public source fetches]
-    FILES -->|read-only status polling| UI
-```
-
-- **ICM behavior:** identity, routing, stage contracts, scoped reference/working inputs,
-  authoritative file handoffs, and inspectable edits.
-- **LangGraph behavior:** state, nodes, edges, conditional follow-up, interrupts, and
-  checkpointed resumption. Generation and review remain separate nodes.
-- **Project additions:** this browser interface, HTTP session protections, the worker
-  queue, request caps, typed records, validators, provenance, replay, and exports.
-
-`dashboard/server.py` imports `Runtime`, `make_run`, `rerun`, `replay`, and `run_lock`.
-It invokes one stage/review transition per call. Automatic mode loops between saved review
-gates, allowing a pause request to take effect at a boundary. The worker queue has one
-executor and at most five active/queued tasks. Requests return immediately with a job ID.
-Another run can be inspected while a task runs. Per-run filesystem locks also prevent
-simultaneous CLI mutation. Saved `dashboard.json` contains only the review-mode preference.
-
-`dashboard/static/app.js` polls the API, renders records as inert text, and uses a small
-Markdown renderer. Source HTML never becomes executable markup and remote images are not
-loaded. JSON stays authoritative; Markdown views regenerate after validated edits. File
-hashes prevent saving over concurrent edits. A review token prevents a stale browser from
-approving a different gate. Unsaved editor content is preserved during polling.
-
-The dashboard lives outside `src/research_pipeline/` so interface-only changes do not
-change the core implementation hash and invalidate existing research replay recordings.
-It adds no package dependencies, build step, frontend CDN, or JavaScript package manager.
+Model calls and output tokens are separate limits. A reply can be cut off at its token limit
+while calls are left over. The dashboard spots this in the saved reply and suggests **Adjust
+limits & rerun**; a plain retry could reuse the same cut-off reply from the cache. When both
+replies were complete but the stage's checks rejected them, it says so instead, with each
+attempt's reason. A Draft that must cite a pick or answer a follow-up question needs usable
+evidence for it, so fix that at Evidence and retry.
 
 ## Clean up your history
 
-**Clean up history**, at the foot of the sidebar, lists every run with a checkbox. Pick runs
-one by one, or use **Finished demos & replays**, **All finished**, or **None**, then choose
+**Clean up history**, at the foot of the sidebar, lists every run with a checkbox. Pick runs one
+by one, or use **Finished demos & replays**, **All finished**, or **None**, then choose
 **Remove**. **Run details** on a run's page has the same option as **Remove from history…**.
 
-Removing moves the whole run folder to `runs/.trash/`, inside this project and still covered
-by `.gitignore`. A removed run leaves the sidebar, the CLI, and replay, but nothing in it
-changes. **Restore** puts it back as it was. **Delete removed runs permanently…** asks once
-more, then erases the removed folders from this computer; that can't be undone. You can
-also empty `runs/.trash/` yourself while the dashboard is stopped.
+Removing moves the whole run folder to `runs/.trash/`, which Git also ignores. A removed run
+leaves the sidebar, the command line, and replay, but nothing in it changes, and **Restore** puts
+it back. **Delete removed runs permanently…** asks once more, then erases them; that can't be
+undone.
 
-Some runs are kept back, with the reason shown in the dialog:
+The dialog keeps back, with the reason shown, a run that has a task running or queued, a run a
+terminal command is using, and a run an unfinished replay still reads. A guarded copy or upgrade
+copies what it needs when it is made, so removing its source run doesn't affect it.
 
-- A run with a task running or queued, or one a terminal command is using.
-- A run that an unfinished replay still reads. Remove the replay at the same time and both go.
+## After a restart
 
-A guarded copy or an upgrade copies what it needs when it is created, so removing the run it
-came from does not affect it. Its **Copied from** line keeps the old run ID.
+Runs, approvals, and checkpoints are saved on disk; jobs are not. A restart doesn't resume
+unfinished work or spend requests on its own. Reload the page, select the run, then approve its
+pending review or retry the interrupted stage. A request that was in flight may already have
+been charged. Check the run list before starting the same question again.
 
-## Local access and recovery
+## Older runs
 
-The HTTP API checks Host, Origin for mutations, and a random in-memory session token.
-Host must be the local address, or a name you allowed with `--allow-host` (an exact name
-reached over HTTPS, such as through `tailscale serve`).
-It provides no permissive CORS access. Artifact endpoints allow only selected text/JSON
-files inside the chosen run; traversal and symlink escapes are rejected. Credentials,
-SQLite files, environment snapshots, and unrelated workspace files are not served.
-These controls support local use; do not expose this server through a public tunnel.
+Runs keep the runtime they were made with, so saved runs behave as they did. The dashboard says
+when a run uses an older runtime.
 
-Jobs and their creation-request deduplication IDs are in memory. Run files, preferences,
-review snapshots, and SQLite checkpoints persist. A server restart does not automatically
-resume unfinished work or spend live requests. Reopen the page to get a new session token,
-select the saved run, then approve its pending review or retry an interrupted execution.
-An in-flight external request may have been charged before interruption; exactly-once
-billing is not promised. Avoid starting the same new question again after a server restart
-without checking the saved-run list first.
-
-## Troubleshooting and verification
-
-| Symptom | Action |
+| Runs made before | What's different |
 | --- | --- |
-| Start research disabled | Launch with `--env-file .env`; both keys must be present. Demos still work. |
-| Reload session error after restarting | Reload the browser page; the token changes on every server start. |
-| Handoff changed while editing | Reload that artifact, reapply the edit, then save. |
-| Model request cap exhausted | Inspect the used count, then choose Rerun and deliberately increase the model request cap. |
-| JSON cut off at output limit | Choose Adjust limits & rerun; review the suggested larger output allowance. More model calls alone cannot lengthen a reply. |
-| Access denied (403) | The site refused automated access. Read can try reserves. Add an accessible source or local document; repeated automatic retries are avoided. |
-| Downloaded · N/M segments selected | Extraction succeeded; context selection omitted some segments. Open the text to see which, and add any that matter. |
-| Coverage needs a decision | Find replacements, add a PDF/Markdown document, or accept limited coverage with a reason. No readable text blocks Evidence. |
-| Search request limit note | This is saved discovery metadata. Inspect omitted queries and the cap; rerun Discover with a higher cap if needed. Downstream outputs will be invalidated. |
-| Pausing takes time | An active request finishes first; pause stops before the next approval. |
-| Run is busy | Wait for its dashboard job or terminal command to release the per-run lock. |
-| Artifact not available | Some binary/large/private files are intentionally excluded; inspect the run directory locally. |
-| Markdown feature looks plain | Preview supports basic headings, prose, lists, quotes, code, tables, and links. Use Obsidian for richer rendering. |
+| Schema 2 | No reserve sources or coverage check. **Create guarded copy** starts a new run with the approved Scope and saved responses |
+| Schema 3 | The model wrote the report as free Markdown. **Create automated copy** starts a new run with structured reports; Evidence and Draft may need new, paid model replies |
+| Schema 4 | Thin pages are only flagged, under 1,500 characters, and still count as sources |
+| Schema 5 | Read stops once coverage is met, so **Use this source** and **Move to reserves** only change the order |
+| Schema 6 | No follow-up questions panel |
+| Schema 7 | One reply budget for every stage; reruns don't offer **Output token ceiling** |
+| Schema 8 | No check that saved text matches its title, and picks can't be set aside |
+| Schema 9 | No evidence titles; cards and reports show the ID alone |
 
-Run the automated checks:
+A few early reports have extra reading versions, shown only while their hashes still match the
+original. One is a **reading copy** that only repairs missing line breaks; the toolbar then
+offers **Download reading copy** next to **Download Markdown**. Another is an
+[editorial revision](report-quality.md#editorial-revisions-of-older-reports), selected by
+default, with **View original report** to return to the pipeline's own report.
 
-```sh
-uv run --no-editable pytest
-uv run --no-editable ruff check .
-node --check dashboard/static/app.js  # optional developer syntax check; Node is not a runtime dependency
-```
+## Troubleshooting
 
-Dashboard tests exercise both demos, guided edits and rollback, exact-excerpt rejection,
-stale reviews, pause behavior, duplicate requests, budget failure, replay, rerun history,
-secret redaction, artifact boundaries, and HTTP session/origin checks. They do not call
-live APIs. Some sandboxes require permission to bind the temporary localhost test server.
-
-Browser acceptance: create a guided demo; edit/save/approve Scope; advance through all
-six stages; inspect a report citation and source; replay; run the other demo automatically;
-open the architecture guide; inspect an existing live run without advancing it; verify
-the narrow-screen layout and both appearances. Live runs have since been completed through the dashboard; see the
-[validation record](validation.md) for what they do and don't show.
-
-The [source guardrail record](source-guardrails-validation.json) covers replacement, coverage,
-upload, and compatibility checks. The earlier [validation record](dashboard-validation.json) captures the completed offline and
-browser checks, local demo IDs, and unchanged live-run hashes.
-
-## Automatic reports in new runs
-
-Every new run shows **Structured report** under **Run details**. Evidence selects saved passage IDs, so
-Python copies exact quotations and keeps previously approved records during follow-up.
-Draft uses structured fields; Python renders the main claim, supporting paragraphs,
-conclusion, references, and source trail. No separate editorial revision is needed.
-Reviewers may edit the narrative of `draft.md`; its generated references/trail region is
-rebuilt from the approved records. Invalid structure or citations block approval while
-keeping the dashboard handoff editable. The report opens in the rendered reader on completion.
-`traceability.json` is also available in the run's files and manifest-linked artifact list.
-
-Older schema-2 runs retain their saved report generator. **Create automated copy** starts
-a new run with approved Scope and matching cached responses. Evidence/Draft may require
-new live inference because their prompts and schemas changed. See [report quality](report-quality.md).
+| Symptom | What to do |
+| --- | --- |
+| **Start research** is disabled | Start the server with `--env-file .env`; both keys must be set. Demos still work |
+| Session error after restarting the server | Reload the page; the session changes on every start |
+| Handoff changed while you were editing | Reload that file, redo the edit, then save |
+| Model request cap used up | Check the count, then **Rerun** with a higher model request cap |
+| Reply cut off at its token limit | **Adjust limits & rerun** with the suggested larger allowance. More model calls can't lengthen a reply |
+| Access denied (403) | The site refused automated downloads. Read tries reserves; you can add your own copy of the document |
+| Downloaded · N/M segments selected | The text was read; some segments were left out of the model's context. Open the text to see which, and add any that matter |
+| Coverage needs a decision | See [When Read finds too few sources](#when-read-finds-too-few-sources) |
+| Search limit note | Some planned searches were skipped. Rerun Discover with a higher cap if needed; later stages will be cleared |
+| Pausing takes a while | The current request finishes first; the run stops before the next approval |
+| Run is busy | Wait for its dashboard task or terminal command to finish |
+| A file won't open | Binary, large, and private files aren't served. Open the run folder directly |
+| Markdown looks plain | The viewer supports basic headings, lists, quotes, code, tables, and links |

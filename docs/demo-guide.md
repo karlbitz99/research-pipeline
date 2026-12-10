@@ -3,8 +3,8 @@
 How to prepare and give a five-minute demonstration of Research Relay from a fresh checkout.
 For a longer tour, see the [walkthrough](walkthrough.md). For current test counts and live
 run status, see [Project status](../README.md#project-status) and the
-[validation record](validation.md). Known weaknesses and planned fixes are in the
-[core fixes plan](core-fixes-plan.md).
+[validation record](validation.md). Known weaknesses are under
+[What to trust](../README.md#what-to-trust), and planned fixes are in the [roadmap](roadmap.md).
 
 ## The saved examples
 
@@ -20,7 +20,7 @@ sources:
 
 Both include coverage, passage selection, structured composition, and `traceability.json`.
 Both audits keep the scripted-review warning. The edits and approvals in these examples were
-made by assistant automation, not by a person reviewing real research.
+scripted, not made by a person reviewing real research.
 
 ## Five-minute demonstration
 
@@ -57,7 +57,7 @@ running, reuse it, or stop it with **Ctrl+C** before starting another on the sam
    equivalents are `uv run --no-editable research demo` and
    `uv run --no-editable research review RUN_ID --approve`.
 6. Show the limits and live status. Live runs work, but research quality has not been
-   measured. Give one concrete example: an exact match in saved source text doesn't show
+   measured, and the current runtime (schema 9) has not had a live run yet. Give one concrete example: an exact match in saved source text doesn't show
    that a quote supports the claim. Citations are per paragraph, and the same model drafts
    and reviews. Human review is on by default; automatic mode skips most review pauses but
    still stops when source coverage is too thin.
@@ -73,7 +73,7 @@ running, reuse it, or stop it with **Ctrl+C** before starting another on the sam
 | What is the agentic behavior? | A bounded, model-proposed follow-up search, limited by the graph and budgets. In a guided dashboard run the reviewer starts it with **Search again first** |
 | What does a citation check prove? | The evidence ID exists and the excerpt occurs in the approved extracted segment, not that the interpretation is true |
 | How is replay different from a new live run? | Replay uses saved responses and reviews; a new model call can give different output |
-| Which context method is used? | ICM. Reports are Markdown and can be opened in Obsidian |
+| Why no vector database? | BM25 word ranking keeps passage selection inspectable. It misses passages that make the point in other words, so Read shows what was left out and lets you add it |
 
 ## Before you share results
 

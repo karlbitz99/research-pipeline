@@ -1,4 +1,9 @@
-# Architecture decisions
+# Decision log
+
+Why the project works the way it does. The table sums up the standing choices; the dated entries
+below record each change, the problem that prompted it, and what it cost. Several entries refer
+to "the pilot run", an early live run whose failures are
+written up in [history](history/README.md).
 
 | Decision | Reason | Tradeoff |
 | --- | --- | --- |
@@ -14,88 +19,94 @@
 | One acquisition recovery and one Evidence follow-up, sharing small caps | Recover inaccessible sources without endless searching | Recovery can consume the remaining search budget |
 | Scripted synthetic fixtures | Teach and test without keys or claimed live research | Offline runs cannot establish model quality |
 | Strict response replay | Fail visibly when evidence of a prior response is missing | Requires preserving recordings and review snapshots |
-| Obsidian-compatible Markdown | Optional navigable notes with no proprietary storage | Graphify and hosted interfaces remain future work |
+| Plain Markdown reports | Readable in any editor, with no proprietary storage | The dashboard renders only basic Markdown |
 
-The initial model/provider pair is a configurable documented example, not a permanent
-availability guarantee. Live scope checks compatibility and refuses silent fallback.
+New features should follow an observed need: better retrieval, independent semantic review, OCR,
+or a hosted interface. Adding them only to make the project look more agentic is not a reason.
+First measure where the current workflow fails the research task.
 
-On 1 December 2026, Hugging Face's public catalog listed DeepInfra for Qwen/Qwen3-32B,
-but the older provider-specific SDK route returned HTTP 400 (model not supported).
-The authenticated unified-router catalog advertised the model with DeepInfra and schema
-support. The setup profile therefore uses SDK provider `auto` and model
-`Qwen/Qwen3-32B:deepinfra`: the router suffix pins the actual provider explicitly.
-Saved offline examples retain their original settings and remain reproducible. Catalog
-availability still requires an authenticated structured-response test before verification.
+## A model profile pinned to one provider, 1 December 2026
 
-The local dashboard was added on 1 December at the user's request to visualize stage
-progress and ask arbitrary questions. It uses a standard-library loopback server and
-buildless browser interface, keeping keys on the server and the existing runtime unchanged.
-See [dashboard design and walkthrough](dashboard.md).
+The initial model and provider are a configurable example, not a promise that they stay
+available. A live Scope request checks the combination, and there is no silent fallback.
 
-A live pilot question exposed a second, separate limit: Evidence attempted to emit
-too many records and both JSON responses were cut off at 2,000 output tokens, with only
-3 of 8 model requests used. The dashboard now defaults to 4,000 output tokens, diagnoses
-saved truncations, and offers explicit limit changes on a stage rerun. The Evidence
-contract asks for six concise records with contiguous exact quotations. That fix changed context and dashboard configuration without changing the core runtime.
-The later source guardrails below introduce a new core version while preserving old replay. New dashboard runs use a five-search
-cap, covering three planned initial queries plus two possible follow-ups; prior omission
-notes remain honest records of what was skipped. No model switch was required by this diagnosis.
+Hugging Face's public catalog listed DeepInfra for Qwen/Qwen3-32B, but the older
+provider-specific SDK route returned HTTP 400 (model not supported). The authenticated
+unified-router catalog advertised the model with DeepInfra and schema support. The setup
+profile therefore uses SDK provider `auto` and model `Qwen/Qwen3-32B:deepinfra`: the router
+suffix pins the actual provider. Saved offline examples keep their original settings and remain
+reproducible. Catalog availability still needs an authenticated structured-response test.
 
-Future work should follow an observed need: better retrieval, independent semantic review,
-OCR, Graphify export, or a hosted interface. Avoid adding them merely to make the project
-look more agentic. First measure where the current workflow fails the research task.
+## A local dashboard, 1 December 2026
 
-Source guardrails were added after a second pilot run had two HTTP 403 sources and
-one readable blog. A selected-source cap of three left no replacement capacity, and
-"partial" did not distinguish failed extraction from successful context selection.
-The new default targets three usable sources while separately bounding ten candidates,
-eight processed sources, and eight download attempts. All planned queries can contribute
-reserves. Selective transient retries and cached access denials bound repeated work.
+The dashboard was added to show stage progress and accept new questions. It uses a
+standard-library loopback server and a browser interface with no build step, keeping keys on
+the server and the runtime unchanged. See the [dashboard guide](dashboard.md).
 
-Coverage is an explicit JSON handoff, with a review gate before Evidence. Source count,
-exact duplicate removal, and distinct origins are inexpensive checks; they do not measure
-research completeness or independence. Limited continuation requires a reason, while
-zero usable documents cannot proceed. One acquisition recovery round is separate from
-one semantic Evidence follow-up; both share existing search/download limits.
+## A larger reply budget after cut-off replies, 1 December 2026
 
-The new schema changes graph routing and source records, so silently resuming old
-checkpoints with it would break provenance and replay. A trusted bundled version-1 runtime
-and contracts preserve known old runs; a hash check prevents selecting arbitrary code.
-A reviewer can create a new guarded copy inheriting validated Scope and saved responses.
-Document addition uses this same explicit derivation instead of rewriting a saved brief.
-This costs additional compatibility code but keeps the learning history reviewable.
+The pilot run exposed a limit separate from the request cap: Evidence tried to emit too
+many records, and both JSON replies were cut off at 2,000 output tokens, with only 3 of 8 model
+requests used. The dashboard now defaults to 4,000 output tokens, diagnoses saved truncations,
+and offers explicit limit changes on a stage rerun. The Evidence contract asks for six concise
+records with contiguous exact quotations. No model switch was needed. New dashboard runs also
+use a five-search cap, covering three planned queries plus two possible follow-ups.
 
-A guarded run next exposed citation failures after successful acquisition: a missing word
-in E3 and an unsupported stitched quotation in E6. Source count is insufficient to establish
-valid evidence. Dashboard validation now shows the original source segment, preflights
-approval, and distinguishes failed review from failed generation. An explicit reopen action
-archives a saved failed review and restores editing without repeating inference. Exact
-matching remains strict; unsupported items require removal or further evidence. Core code,
-provider recordings, and source text remain unchanged. See [the incident](evidence-review.md).
+## Source guardrails and versioned runtimes (schema 2), 1 December 2026
 
-The following Evidence pass revealed that a saved approval is not automatically model
-context: the contract declared the plan, current documents, and coverage, and omitted
-prior reviewed Evidence. A fresh full candidate set reintroduced altered quotations and
-broader claims. The dashboard now shows record drift and offers explicit restoration from
-an integrity-checked approval, revalidated against current selected segments. New candidates
-are archived rather than silently replaced without history. Core replay behavior remains
-unchanged. Carrying an approved ledger forward and selecting deterministic passage IDs is
-a separate future schema/runtime change, not claimed by this recovery control. See the
-[follow-up investigation](followup-evidence.md).
+A second pilot run had two HTTP 403 sources and one readable blog. A cap of three
+selected sources left no room for replacements, and "partial" did not distinguish failed
+extraction from successful context selection. The new default targets three usable sources
+while separately bounding ten candidates, eight processed sources, and eight download attempts.
+All planned queries can contribute reserves. Selective transient retries and cached access
+denials bound repeated work.
 
-The user requested an explicit report argument and stronger source tracing. A report inspector
-now exposes the approved claim, exact quote, original URL, snapshot date, and page/normalized
-segment, with checks against the reviewed full source text. The pilot narrative was
-revised as a separately labeled editorial artifact, bound to its original report and source
-hashes. Keeping it separate preserves original model output and deterministic replay. Draft
-and Verify contracts now require a qualified main claim, supporting paragraphs, conclusion,
-and bibliographic references for future attempts. These are quality expectations and
-mechanical provenance checks, not proof that a claim follows from an excerpt.
+Coverage is an explicit JSON handoff, with a review gate before Evidence. Source count, exact
+duplicate removal, and distinct origins are inexpensive checks; they do not measure research
+completeness or independence. Limited continuation requires a reason, and zero usable documents
+cannot proceed. One acquisition recovery round is separate from one semantic Evidence
+follow-up; both share the same search and download limits.
 
-## Automatic report contract, 1 December 2026
+The new schema changes graph routing and source records, so silently resuming old checkpoints
+with it would break provenance and replay. A trusted, bundled version-1 runtime and its
+contracts keep known old runs working, and a hash check prevents selecting arbitrary code. A
+reviewer can create a guarded copy that inherits the validated Scope and saved responses.
+Adding a document uses the same explicit copy instead of rewriting a saved brief. This costs
+compatibility code but keeps the history reviewable.
 
-The user requested the revised report structure and source traceability as defaults for
-all new runs. Schema 3 replaces free-form model Markdown with typed composition fields
+## Failed quotations are shown, not hidden, 1 December 2026
+
+A guarded run then exposed citation failures after successful acquisition: a missing word in E3
+and an unsupported stitched quotation in E6. Source count alone does not make evidence valid.
+The dashboard now shows the original source segment, checks quotes before approval, and tells a
+failed review apart from failed generation. An explicit reopen action archives a saved failed
+review and restores editing without repeating inference. Exact matching stays strict;
+unsupported items must be removed or backed by more evidence. See the
+[incident write-up](history/evidence-review.md).
+
+## Approved Evidence survives a follow-up, 1 December 2026
+
+The next Evidence pass showed that a saved approval is not automatically model context. The
+contract declared the plan, current documents, and coverage, but not the previously reviewed
+Evidence, so a fresh candidate set reintroduced altered quotations and broader claims. The
+dashboard now shows record drift and offers explicit restoration from an integrity-checked
+approval, revalidated against the current segments. New candidates are archived rather than
+silently replaced. Carrying the approved records forward by design came in schema 3, below. See
+the [incident write-up](history/followup-evidence.md).
+
+## Reports get an argument and a source inspector, 1 December 2026
+
+Reports needed an explicit argument and stronger source tracing. A report inspector now shows
+the approved claim, exact quote, original URL, snapshot date, and page or segment, checked
+against the reviewed full source text. The pilot report was revised as a separately
+labeled editorial version, bound to its original report and source hashes, which keeps the
+original model output and deterministic replay intact. The Draft and Verify contracts now
+require a qualified main claim, supporting paragraphs, a conclusion, and references.
+
+## Automatic report contract (schema 3), 1 December 2026
+
+The revised report structure and source tracing became the default for all new runs.
+Schema 3 replaces free-form model Markdown with typed composition fields
 and deterministic rendering. Python builds references and exact evidence trails from saved
 records; it validates structure and paragraph citations before approval and export. The
 model remains responsible for interpretation, synthesis, and advisory semantic review.
@@ -134,7 +145,7 @@ Three choices differ from the first design:
 The schema-3 runtime and contracts are bundled byte for byte as `legacy/v3`. Errors from a
 bundled runtime are now translated, so the dashboard shows their real message. Checking each
 draft sentence against its quotes is planned separately and needs a paid test first. See the
-[core fixes plan](core-fixes-plan.md).
+[roadmap](roadmap.md).
 
 ## Reviewer picks are read and used, 3 December 2026
 
@@ -200,7 +211,7 @@ The schema-5 runtime and contracts are bundled byte for byte as `legacy/v5`, so 
 runs keep their behavior. The demo fixtures now include one source that only a follow-up
 search finds, so the offline demos can show the trail.
 
-## Reply budget grows with the research questions
+## Reply budget grows with the research questions, 4 December 2026
 
 `max_output_tokens` is the budget for one model reply, sized for three research questions
 (`BASE_QUESTIONS`). Evidence and Draft get the same share again for each question beyond three:

@@ -1,8 +1,8 @@
 # Live setup and cost controls
 
-Updated 2 December 2026. Live use works: five live runs have finished with real Hugging
-Face and SerpApi calls, two of them on the current version (schema 4). That shows the
-connections work, not that the research is good. Your own accounts are verified only when
+Live use works: runs have finished end to end with real Hugging Face and SerpApi calls (see
+[Project status](../README.md#project-status)). That shows the connections work, not that the
+research is good. Your own accounts are verified only when
 your own run succeeds. The tests use mocked service responses; fixtures use no service.
 
 ## Credentials
@@ -69,7 +69,7 @@ Verify your own account limits; no purchase, subscription, or credit top-up is p
 
 The tested configuration uses model `Qwen/Qwen3-32B:deepinfra`, SDK provider `auto`,
 temperature `0.2`, and 4,000 maximum output tokens per model request. An earlier limit of
-2,000 cut off Evidence replies; see the [investigation](evidence-debug.md). The SDK's `auto`
+2,000 cut off Evidence replies; see the [incident write-up](history/evidence-debug.md). The SDK's `auto`
 selection sends chat requests to Hugging Face's unified router; the `:deepinfra` suffix
 pins the actual provider. It does not allow replacement by a different provider.
 [Routing documentation](https://huggingface.co/docs/inference-providers/en/routing)
@@ -126,7 +126,8 @@ succeeded, not that the chosen model is good at the research task.
 | Usable sources to aim for | 3 |
 | Candidate pool | 10 |
 | Processed source inventory | 8, local inputs first |
-| Output tokens per model reply | 4,000 |
+| Output tokens per model reply | 4,000, sized for three research questions |
+| Output token ceiling | 8,000 (at most 16,000). Evidence and Draft grow toward it by a third for each research question beyond three; see [reply budget](operations.md#reply-budget) |
 | Source-recovery rounds after Read | 1 |
 | Follow-up rounds after Evidence | 1 |
 | Full declared model context | 60,000 characters |

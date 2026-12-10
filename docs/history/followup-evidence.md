@@ -1,5 +1,7 @@
 # Follow-up Evidence replaced reviewed corrections
 
+> Incident write-up from 1 December 2026, kept as written. It describes a private live run and the code of that day; later versions changed much of what it describes. The [decision log](../decision-log.md) says what changed and why.
+
 Investigated on 1 December 2026 in `2026-12-01-017a49e49f`, generation 1, round 1.
 
 ## Cause

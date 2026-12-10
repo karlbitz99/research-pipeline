@@ -6,7 +6,9 @@
 - `dashboard/server.py` and `dashboard/static/`: local dashboard server and HTML/CSS/JavaScript assets.
 - `stages/`, `references/`, `IDENTITY.md`, and `CONTEXT.md`: ICM stage contracts, shared research policy, and context boundaries.
 - `tests/`: pytest suite; `fixtures/`: synthetic inputs; `examples/`: saved synthetic runs and replay records.
-- `scripts/`: setup and verification helpers; `docs/`: architecture, operations, and validation notes. Private execution artifacts belong in ignored `runs/`.
+- `scripts/`: setup and verification helpers; `docs/`: user guides, design notes, and the validation record, with dated records in `docs/history/`. Private execution artifacts belong in ignored `runs/`.
+- `ios/`: the iPhone app (Briefcase project and build scripts); see `docs/ios.md`.
+- The display name is Research Relay. The command is still `research` and the package `icm-research-pipeline`, so existing runs keep working.
 
 ## Build, Test, and Development Commands
 

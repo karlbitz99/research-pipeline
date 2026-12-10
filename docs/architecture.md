@@ -48,8 +48,9 @@ model actually saw. Prompt recordings capture the complete request and parameter
 ## Graph state, files, and checkpoints
 
 Graph state contains small control values: entry stage, review stage, total pass index,
-separate acquisition/semantic round counters, and routing decisions. Files contain the research. SQLite stores graph checkpoints
-under an execution thread ID derived from the run and generation.
+separate acquisition/semantic round counters, and routing decisions. Files contain the
+research. SQLite stores graph checkpoints under an execution thread ID derived from the run
+and generation.
 
 A stage node generates files. Its separate review node calls `interrupt()` first.
 When approval arrives, that node reloads, validates, and snapshots the files. This
@@ -107,8 +108,9 @@ banners and catalogue pages. Thin text stays available to Evidence. Documents th
 and demo fixtures count at any length. This checks form, not relevance or truth. A web
 page whose saved text holds fewer than a third of the distinctive words in its own title and
 search preview is `off_topic` (schema 8): usually a site's home page or a page that links to the
-real document. It stays available to Evidence but does not count. Normalized text hashes remove exact duplicates; distinct host/local
-origins are a baseline for diversity, not proof of editorial independence. Partial context
+real document. It stays available to Evidence but does not count. Normalized text hashes remove
+exact duplicates; distinct host/local origins are a baseline for diversity, not proof of
+editorial independence. Partial context
 selection remains usable with segment counts and omissions recorded.
 
 A source the reviewer marks `reviewer_pick` at Discover must reach the report. Evidence's
@@ -181,8 +183,8 @@ unaltered saved artifacts; it is not a promise about new live model generations.
 
 ## Versioned runs and guarded copies
 
-New runs use schema version 5 and `report_format: structured-v1`. Known version-1 through
-version-4 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
+New runs use schema version 9 and `report_format: structured-v1`. Known version-1 through
+version-8 runs select bundled, hash-verified runtimes under `src/research_pipeline/legacy/`;
 missing frozen contracts use the corresponding trusted workspace snapshot. This preserves
 old checkpoints and byte-identical replay without applying new graph or report contracts
 to their saved responses. Unknown implementation hashes stop
@@ -229,3 +231,50 @@ order and paragraph citations, then rebuilds the bounded generated provenance re
 rechecks those properties and asks the model about semantic support. Export writes a linked
 report and `traceability.json` mapping narrative paragraphs to evidence and source records.
 These are project additions to ICM's handoffs, not empirical guarantees from the ICM paper.
+
+## The dashboard
+
+```mermaid
+flowchart TD
+    UI[Browser: question, stage view, review editor] -->|same-origin local API| HTTP[Loopback Python server]
+    HTTP --> Q[Single background worker]
+    Q --> RT[Existing Runtime and per-run lock]
+    RT --> LG[LangGraph stages and separate review nodes]
+    LG <--> DB[SQLite checkpoints]
+    LG --> ICM[Declared ICM context and stage contracts]
+    LG <--> FILES[Run artifacts, reviews, recordings, report]
+    LG -->|live mode only| API[Hugging Face, SerpApi, public source fetches]
+    FILES -->|read-only status polling| UI
+```
+
+`dashboard/server.py` is a standard-library HTTP server. It imports `Runtime`, `make_run`,
+`rerun`, `replay`, and `run_lock` from the pipeline and runs one stage or review transition per
+call, so it adds no second research implementation. Automatic mode loops between saved review
+gates, which lets a pause request take effect at a boundary. The worker queue has one executor
+and at most five active or queued tasks; requests return at once with a job ID, and other runs
+can be inspected while a task runs. Per-run file locks keep the dashboard and a terminal command
+from changing the same run at once. Progress comes from the saved manifest, review decisions,
+file inventory, and job status, polled about every 1.8 seconds; it is not an estimate. The
+saved `dashboard.json` holds only the review-mode preference.
+
+`dashboard/static/app.js` renders every record as inert text and uses a small Markdown renderer.
+Source HTML never becomes markup and remote images are not loaded. JSON stays authoritative;
+Markdown views are regenerated after validated edits. File hashes prevent saving over a
+concurrent edit, and a review token stops a stale page from approving a different gate. The
+runners on the track are inline SVG. There is no build step, framework, web font, CDN, or
+JavaScript package manager.
+
+**Local access.** The API checks the Host header, the Origin of every change, and a random
+session token held in memory. Host must be the local address, or one exact name allowed with
+`--allow-host` and reached over HTTPS, such as through `tailscale serve`. There is no permissive
+CORS. File endpoints serve only selected text and JSON files inside the chosen run, and reject
+path traversal and symlink escapes. Keys, SQLite files, environment snapshots, and other
+workspace files are never served. The dashboard has no login, so it must not be exposed through
+a public tunnel. Jobs live in memory, so a restart resumes nothing and spends nothing on its
+own; exactly-once billing for a request in flight is not promised.
+
+The dashboard lives outside `src/research_pipeline/`, so interface changes don't change the
+implementation hash or affect saved runs. `tests/test_dashboard.py` covers both demos, edits and
+rollback, quote rejection, stale reviews, pausing, duplicate requests, budget failures, replay,
+rerun history, secret redaction, file boundaries, and the session and origin checks, without
+live calls. `tests/test_relay.cjs` checks the track's state logic with Node.

@@ -4,16 +4,17 @@ These are completed **offline fixture runs**, not fresh research. Architecture s
 are authored teaching notes; urban-tree observations are fictional. No API keys or
 user-uploaded documents are included. The raw files contain only those synthetic sources.
 
-Both examples were regenerated on **2 December 2026** with the current **schema-4** runtime
-and `structured-v1` reports. Source content and source dates remain synthetic fixture metadata.
+Both examples were regenerated on **2 December 2026** with the **schema-4** runtime and
+`structured-v1` reports. New runs now use schema 9; these examples replay through the bundled
+schema-4 runtime in `src/research_pipeline/legacy/v4`. Source content and source dates remain synthetic fixture metadata.
 
 | Example | Saved run | What it demonstrates |
 | --- | --- | --- |
 | [Architecture report](architecture/report.md) | `2026-12-02-a927bd78ea` | Six review gates, with edits at Scope and Evidence carried into the report |
 | [Urban-tree report](urban-trees/report.md) | `2026-12-02-991368af17` | Automatic progression through the same six gates, with fictional findings and inference/conflict labels |
 
-The submitted examples were prepared through assistant automation. Their review snapshots
-demonstrate the interface; they do not document an independent rehearsal by the project owner.
+The reviews and edits in these examples were scripted to demonstrate the interface. No person
+reviewed them as research.
 
 The architecture Scope edit distinguishes ICM's responsibilities from LangGraph's. Evidence
 E1 attributes its claim to the authored teaching note while retaining the exact quotation,
@@ -23,7 +24,7 @@ Each refreshed example includes a main claim, supporting analysis, conclusion, r
 and evidence trail, plus `03_read/coverage.json`, `04_evidence/passages.json`,
 `05_draft/composition.json`, and `traceability.json`. The audit retains its warning that
 semantic quality and live integrations have not been evaluated by this scripted run.
-See the [refresh verification record](../docs/walkthrough-refresh-validation.json).
+See the [refresh verification record](../docs/history/walkthrough-refresh-validation.json).
 
 Run a saved example with the original Python version and locked dependencies:
 

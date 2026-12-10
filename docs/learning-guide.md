@@ -1,8 +1,8 @@
 # Learning guide: five runnable milestones
 
 Work from the project root. Install with `uv sync --locked --no-editable`.
-Commands use wheel installation so the CLI also works in macOS environments that
-mark editable-import `.pth` files hidden. After changing Python source, rebuild with
+Commands use `--no-editable` because editable installs can fail to import on macOS.
+After changing Python source, rebuild with
 `uv sync --locked --no-editable --reinstall-package icm-research-pipeline`.
 Markdown contracts and references are read directly from the workspace.
 
@@ -47,10 +47,8 @@ uv run --no-editable research review RUN_ID --approve
 
 Expected: the workflow advances to `02_discover` without repeating scope generation.
 Inspect `sources.json`, then approve it. Inspect stage 03 text and `coverage.json` before
-approval. Insufficient source coverage requires an explicit decision; follow the
-[source guardrail exercise](source-guardrails.md#learning-exercise-and-validation).
-At stage
-04, read `evidence.json` alongside `evidence.md`. Edit the wording of one claim while
+approval. Insufficient source coverage requires an explicit decision; the exercise at the
+end of this milestone walks through it. At stage 04, read `evidence.json` alongside `evidence.md`. Edit the wording of one claim while
 preserving its source ID, segment ID, and excerpt. Approve to reach the draft.
 
 Expected: the draft uses the edited claim. The review snapshot records before/after
@@ -68,8 +66,20 @@ Expected: a new replay run completes with the same report and zero external requ
 Compare manifests: identity and execution statistics differ, while the report matches.
 
 Exercise: start another demo, change a draft sentence at its review gate, and inspect
-its saved snapshot. Explain back: why are generation and review separate nodes?
-What is the difference between a checkpoint, a response cache, and an artifact revision?
+its saved snapshot. Explain back: what did your Scope edit change downstream? Why are
+generation and review separate nodes? What is the difference between a checkpoint, a
+response cache, and an artifact revision?
+
+Coverage exercise: start a guided architecture demo in the dashboard. At Discover, edit
+`sources.json` to keep just one source and no reserves, then save and approve it. Read should
+show one usable source against a target of two and stop before Evidence. Try continuing with
+limited coverage without a reason; it must be rejected. Add a short synthetic Markdown document
+with **Add PDF or Markdown** and inspect the new run's inherited Scope, input snapshot, and
+readable text. Check that the original run's brief and source inventory were preserved.
+Explain back: why can three selected pages yield only one usable source? Why does a retry use
+a download attempt but a cache hit does not? What does the origin check leave uncertain? Which
+files would let a reviewer reconstruct a limited-coverage decision? The full policy is in
+[source guardrails](source-guardrails.md).
 
 ## Milestone 3 — Follow a document into evidence
 
@@ -101,10 +111,10 @@ review? Why are a search snippet and a quoted source passage different kinds of 
 
 ## Milestone 4 — Connect live services
 
-Read [live setup](live-setup.md). Set credentials in your terminal, then:
+Read [live setup](live-setup.md) and save your keys with `scripts/configure_keys.py`, then:
 
 ```sh
-uv run --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live
+uv run --env-file .env --no-editable research run "When do LangGraph and ICM help a research workflow?" --mode live
 ```
 
 Expected: the first structured scope response checks the configured Hugging Face

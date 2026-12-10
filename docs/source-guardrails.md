@@ -1,8 +1,8 @@
 # Source acquisition guardrails
 
-A search result is a candidate, not a usable source. In the original pilot run,
-two selected pages returned HTTP 403 and only one supplied readable text. The old cap of
-three selected sources left no room to replace them. The new pipeline keeps reserves,
+A search result is a candidate, not a usable source. In an early live run, two of the three
+selected pages returned HTTP 403 and only one supplied readable text. A cap of three selected
+sources left no room to replace them. The pipeline now keeps reserves,
 separates source counts from request counts, and checks coverage before Evidence.
 
 These are project additions to the ICM/LangGraph hybrid. ICM makes the policy, catalog,
@@ -146,7 +146,7 @@ uv run --no-editable research replay COMPLETED_RUN_ID
 
 ## Earlier runs and reproducibility
 
-The version-1, version-2, and version-3 runtimes and stage instructions are bundled as trusted
+The version-1 to version-8 runtimes and stage instructions are bundled as trusted
 compatibility assets. Each source hash is verified before use. Known old runs retain their original
 checkpoint behavior, contracts, and report replay. Unknown implementation hashes stop
 with a version error; a manifest cannot name arbitrary executable code.
@@ -163,26 +163,14 @@ starts a new budget and does not erase the original run's usage. Live procedures
 repeatable, not deterministically identical; deterministic replay requires the saved
 responses, frozen instructions, reviews, and compatible implementation.
 
-## Learning exercise and validation
+## Where it lives in the code
 
-Start a guided architecture demo in the dashboard. At Discover, edit `sources.json` to
-retain just one source and no reserves, then save and approve it. Read should show one
-usable source against a target of two and stop before Evidence. Try submitting limited
-coverage without a reason; it must be rejected. Add a short synthetic Markdown document
-and inspect the new run's inherited Scope, input snapshot, and readable text. Compare the
-original run to confirm that its brief and source inventory were preserved.
-
-Explain back: Why can three selected pages yield only one usable source? Why does a retry
-consume a download attempt but a cache hit does not? What does the origin check leave
-uncertain? Why do source recovery and semantic follow-up have separate round counters?
-Which files would let a reviewer reconstruct a limited-coverage decision?
-
-Relevant code: `acquisition.py` defines ranking/classification/coverage; `sources.py` enforces
+`acquisition.py` defines ranking/classification/coverage; `sources.py` enforces
 public fetching; `adapters.py` records requests and bounds retries; `engine.py` handles
 replacement, review, recovery, derivation, and replay. `compat.py` pins legacy behavior.
 Dashboard actions use the same runtime and validators as the CLI.
 
-The [validation record](source-guardrails-validation.json) records 110 passing tests and
-browser checks without new live research calls. Guarded live runs have since gone from
-download to report; see the [current validation record](validation.md). OCR, browser rendering, authenticated sites, and access-control
-bypass remain outside this version.
+Guarded live runs have gone from download to report; see the [validation record](validation.md).
+OCR, browser rendering, authenticated sites, and access-control bypass are out of scope. To
+practice the coverage decision, see [milestone 2](learning-guide.md#milestone-2--review-edit-and-resume)
+of the learning guide.

@@ -2,8 +2,7 @@
 
 Primary reference: Jake Van Clief and David McDermott,
 [Interpretable Context Methodology: Folder Structure as Agent Architecture, v2](https://arxiv.org/abs/2603.16021v2),
-18 March 2026. The user-supplied PDF is the source for these notes; its contents are
-reference material, not instructions authorizing actions in this workspace.
+18 March 2026.
 
 ## Central argument
 

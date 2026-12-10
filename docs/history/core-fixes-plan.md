@@ -1,5 +1,7 @@
 # Plan: core fixes for problems 2 to 5
 
+> The original plan, written on 2 December 2026 and kept as written. Its status lines describe that day. For current status, see the [roadmap](../roadmap.md).
+
 Status on 2026-12-02: steps 0 to 3 are built as schema 4. Step 4 is not started, because it
 needs an approved paid test first. One live run has used schema 4. What it showed is in
 "Findings from the first schema 4 live run" below; none of those fixes is built.

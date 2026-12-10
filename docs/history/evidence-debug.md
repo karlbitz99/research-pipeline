@@ -1,5 +1,7 @@
 # Pilot-run Evidence failure: diagnosis and recovery
 
+> Incident write-up from 1 December 2026, kept as written. It describes a private live run and the code of that day; later versions changed much of what it describes. The [decision log](../decision-log.md) says what changed and why.
+
 Run: `2026-12-01-46e168c5ef`, investigated on 1 December 2026.
 
 ## What failed
