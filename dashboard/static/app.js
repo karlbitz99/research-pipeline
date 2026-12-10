@@ -1124,13 +1124,15 @@ function reportSources(trace) {
 const evidenceTitle = (id, traceability) => traceability?.items.find(record => record.id === id)?.title || "";
 const evidenceLabel = (id, traceability) => evidenceTitle(id, traceability) ? `${id} — ${evidenceTitle(id, traceability)}` : id;
 function renderArtifact(panel) {
-  const files = tab === "report" ? [] : current.files.filter(file => file.path.startsWith(current.stages[stageIndex].id + "/"));
-  const nodes = [files.length > 0 && el("div", {class: "file-list"}, ...files.map(file => {
+  const stage = current.stages[stageIndex], files = tab === "report" ? [] : current.files.filter(file => file.path.startsWith(stage.id + "/"));
+  // The ICM view comes first: it is what the stage was given, and the files after it are what it made.
+  const icmChip = tab !== "report" && button("ICM architecture and inputs", showIcm, `file-button icm-chip${artifact ? "" : " active"}`, false, "file:icm");
+  const nodes = [tab !== "report" && el("div", {class: "file-list"}, icmChip, ...files.map(file => {
     const chip = button(fileLabel(file.path), () => loadArtifact(file.path), `file-button${artifact?.path === file.path ? " active" : ""}`, false, `file:${file.path}`);
     chip.title = file.path; return chip;
   }))].filter(Boolean);
   if (!artifact) {
-    nodes.push(el("div", {class: "empty"}, el("p", {}, files.length ? "Choose a handoff or supporting artifact above." : tab === "report" ? "Loading report…" : "No artifacts have been saved for this stage yet.")));
+    nodes.push(tab === "report" ? el("div", {class: "empty"}, el("p", {}, "Loading report…")) : icmPanel(stage, files));
     panel.replaceChildren(...nodes); return;
   }
   const view = readingView(), isReport = artifact.path === "report.md";
@@ -1168,6 +1170,74 @@ function renderArtifact(panel) {
   }
   else nodes.push(el("pre", {class: "artifact-code"}, view.raw));
   panel.replaceChildren(...nodes.filter(Boolean));
+}
+// ICM: each stage sees five layers of context. The server reads the bundle frozen on the stage's
+// first attempt, so this shows what the stage was actually given, not today's contract.
+const icmCache = new Map();
+const ICM_ABOUT = ["Who the workspace is and the rules every stage keeps", "How the six stages fit together",
+  "This stage's one job, its declared inputs and its output", "Stable standards the contract names", "This run's own handoffs"];
+const ICM_ROLES = {reference: ["Reference", "blue"], working: ["Working", "teal"], mechanical: ["Mechanical", ""]};
+function showIcm() {
+  if (!navigateAway()) return;
+  editing = dirty = false; artifact = formEditor = null; artifactTicket++; renderRun();
+}
+function icmPanel(stage, files) {
+  const key = [selected, stage.id, current.manifest.generation, stage.status, files.length].join("|"), saved = icmCache.get(key);
+  if (!saved) loadIcm(key, selected, stage.id);
+  const body = !saved || saved.loading ? el("p", {class: "muted"}, "Loading this stage's ICM context…")
+    : saved.error ? el("p", {class: "notice amber"}, saved.error) : icmView(saved.data);
+  return el("section", {class: "icm", "aria-label": "ICM architecture and inputs"}, body,
+    files.length === 0 && el("p", {class: "muted"}, "No artifacts have been saved for this stage yet."));
+}
+async function loadIcm(key, run, stageId) {
+  if (icmCache.size > 60) icmCache.clear();
+  icmCache.set(key, {loading: true});
+  try { icmCache.set(key, {data: await api(`/api/runs/${encodeURIComponent(run)}/icm?stage=${encodeURIComponent(stageId)}`)}); }
+  catch (error) { icmCache.set(key, {error: error.message}); }
+  if (run === selected && tab === "artifacts" && !artifact && current?.stages[stageIndex]?.id === stageId) renderPanel();
+}
+function icmView(data) {
+  const model = data.model, where = layer => layer < 4 ? (model ? "Sent in the system message" : "Frozen for the record")
+    : (model ? "Sent in a second message, marked untrusted" : "Read by Python");
+  const openLayer = source => {
+    const node = [...document.querySelectorAll(".icm-layer[data-source]")].find(item => item.dataset.source === source);
+    if (node) { node.open = true; node.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+  };
+  const layer = item => {
+    const box = disclosure(`icm:${data.stage}:${item.source}`, [el("span", {class: "icm-badge"}, `Layer ${item.layer}`),
+      el("strong", {}, item.name), el("span", {class: "icm-source mono"}, item.source), el("span", {class: "icm-where"}, where(item.layer))],
+      el("p", {class: "icm-about"}, ICM_ABOUT[item.layer]), markdown(item.content, {}));
+    box.classList.add("icm-layer"); box.dataset.source = item.source; return box;
+  };
+  const runFiles = el("div", {class: "icm-layer static"}, el("span", {class: "icm-badge"}, "Layer 4"), el("strong", {}, "Run files"),
+    el("span", {class: "icm-source mono"}, `runs/${data.run_id}/`), el("span", {class: "icm-where"}, where(4)));
+  // Paths may wrap only after a slash, so a file name is never split.
+  const path = text => text.split("/").flatMap((part, i, parts) => i < parts.length - 1 ? [`${part}/`, el("wbr")] : [part]);
+  const row = input => {
+    const [label, tone] = ICM_ROLES[input.role];
+    const open = input.saved ? () => loadArtifact(input.path) : input.role === "reference" ? () => openLayer(input.path) : null;
+    const file = open ? el("button", {type: "button", class: "artifact-link mono", "data-key": `icm-input:${input.path}`, onclick: open}, path(input.path))
+      : el("span", {class: "mono"}, path(input.path));
+    return el("tr", {}, el("td", {}, pill(label, tone)), el("td", {}, file), el("td", {}, input.delivery), el("td", {}, input.use));
+  };
+  return el("div", {class: "icm-body"},
+    el("div", {class: "icm-head"}, el("p", {class: "eyebrow"}, "ICM architecture and inputs"),
+      el("h3", {}, model ? "What the model was given at this stage" : "What this stage works from"),
+      el("p", {}, data.frozen ? ["Frozen when the stage first ran, in ", el("span", {class: "mono"}, data.bundle),
+        data.rounds.length > 1 ? `. The stage ran ${data.rounds.length} times; this is the latest` : "",
+        ". Editing a contract now cannot change what this run received."]
+        : "Not frozen yet. This is the live contract; the stage freezes its own copy when it first runs."),
+      !model && el("p", {class: "notice"}, "This stage makes no model call. Python does the work, so nothing here is sent to a model; the frozen contract records the files the stage uses."),
+      data.note && el("p", {class: "notice amber"}, data.note)),
+    el("h4", {}, "Context layers, general to specific"),
+    el("ol", {class: "icm-layers"}, ...data.layers.map(item => el("li", {"data-layer": String(item.layer)}, layer(item))),
+      el("li", {"data-layer": "4"}, runFiles)),
+    el("h4", {}, "Declared inputs"),
+    el("p", {class: "icm-about"}, model ? "The Inputs table in this stage's contract. The model's context is built from these rows and nothing else; each row's role decides where its file goes."
+      : "The Inputs table in this stage's contract, as frozen for this run."),
+    el("div", {class: "icm-table"}, el("table", {class: "icm-inputs"},
+      el("thead", {}, el("tr", {}, ...["Role", "File", "Where it goes", "Why the stage needs it"].map(text => el("th", {scope: "col"}, text)))),
+      el("tbody", {}, ...data.inputs.map(row)))));
 }
 function markDirty() { dirty = true; }
 // The server reports schema problems as Python records. Show the field and the reason.

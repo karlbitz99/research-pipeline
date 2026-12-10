@@ -186,7 +186,7 @@ Rerunning a stage and upgrading an old run are covered in [operations](docs/oper
 
 As of 10 December 2026:
 
-- **Tests:** 331 pytest checks and 30 Node dashboard checks pass, without credentials or live
+- **Tests:** 332 pytest checks and 30 Node dashboard checks pass, without credentials or live
   calls. Both saved examples replay byte for byte.
 - **Live runs:** 10 have finished end to end, on schemas 2 to 6. The current runtime (schema 9)
   has not had a live run yet; what it added is tested against mocked services.

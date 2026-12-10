@@ -9,7 +9,7 @@ Schema 9 runtime, Python 3.11.8, locked packages.
 
 | Check | Result |
 | --- | --- |
-| Python tests | 331 passed |
+| Python tests | 332 passed |
 | Dashboard progress tests (Node) | 30 passed; the Python tests run them when Node is installed |
 | Ruff | Passed |
 | Full offline check (`scripts/check_submission.py`) | Passed: tests, lint, and both demos completed and replayed byte for byte, with no external requests |

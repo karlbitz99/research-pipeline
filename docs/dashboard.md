@@ -57,6 +57,13 @@ stops the runners moving.
   never moves the baton.
 - **The stage panel** has **Overview**, **Artifacts**, and, once the run is complete, **Report**.
   The review buttons stay at the bottom of the window while work is waiting for you.
+- **ICM architecture and inputs** opens first in each stage's **Artifacts** tab. It shows the
+  stage's five context layers, from `IDENTITY.md` (layer 0) to the run's own files (layer 4), and
+  where each one went: the system message, a separate message marked untrusted, or Python only.
+  Expand a layer to read it. Below is the contract's Inputs table; select a file to open it. A
+  stage that has run shows the copy frozen on its first attempt, so it is exactly what the stage
+  received, even if the contract has changed since. A stage that hasn't run shows the live
+  contract. Discover and Read are marked as making no model call.
 - **The side column** holds the scoreboard (usable sources, evidence records, and requests used
   against their caps), **Review activity**, and **Run details**. On narrower windows it moves
   below the stage panel.

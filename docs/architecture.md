@@ -39,6 +39,8 @@ model-neutral equivalent. The application reads the layers explicitly; Hugging F
 models do not discover these files by themselves. The Inputs table is executable
 configuration: `reference` enters the instruction bundle, `working` enters the data
 message, and `mechanical` is used by Python without entering that model prompt.
+The dashboard shows each stage's layers and Inputs table under **Artifacts > ICM
+architecture and inputs**, read from that stage's frozen bundle.
 
 Instruction bundles freeze on the first attempt at a stage, per execution generation
 and follow-up round. Edit a contract before its stage starts, or use `rerun` to apply

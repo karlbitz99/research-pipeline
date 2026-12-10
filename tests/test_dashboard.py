@@ -997,6 +997,36 @@ def test_artifact_boundaries(dashboard, path):
         dashboard.artifact(run_id, path)
 
 
+def test_icm_view_shows_frozen_layers_and_declared_inputs(dashboard, workspace):
+    run_id = start(dashboard)
+    scope = dashboard.icm(run_id, "01_scope")
+    assert scope["frozen"] and scope["model"] and scope["bundle"] == "factory/1/0-01_scope.json"
+    assert [layer["content"].splitlines()[0] for layer in scope["layers"]] == [
+        "# Workspace identity — ICM layer 0", "# Workspace routing — ICM layer 1",
+        "# Scope — ICM layer 2", "# Research policy — ICM layer 3",
+    ]
+    rows = {row["path"]: row for row in scope["inputs"]}
+    assert rows["references/research-policy.md"]["delivery"] == "System message, layer 3"
+    assert rows["brief.json"]["role"] == "working" and rows["brief.json"]["saved"]
+
+    # The view shows what the stage received: editing its contract afterwards changes nothing.
+    contract = workspace / "stages/01_scope/CONTEXT.md"
+    contract.write_text(contract.read_text().replace("# Scope — ICM layer 2", "# Edited contract"))
+    assert dashboard.icm(run_id, "01_scope")["layers"][2]["content"].startswith("# Scope — ICM layer 2")
+
+    evidence = dashboard.icm(run_id, "04_evidence")
+    assert not evidence["frozen"] and evidence["bundle"] is None
+    roles = {row["path"]: (row["role"], row["delivery"]) for row in evidence["inputs"]}
+    assert roles["03_read/documents.json"] == ("mechanical", "Python only; never sent to the model")
+    assert roles["04_evidence/passages.json"] == ("working", "Data message, marked untrusted (layer 4)")
+    discover = dashboard.icm(run_id, "02_discover")
+    assert not discover["model"]
+    assert {row["delivery"] for row in discover["inputs"] if row["role"] == "working"} == {"Read by Python"}
+    for stage in ("07_publish", "../stages", ""):
+        with pytest.raises(server.RequestError):
+            dashboard.icm(run_id, stage)
+
+
 def test_symlink_cannot_expose_unrelated_files(dashboard, workspace):
     run_id = start(dashboard)
     unrelated = workspace / "private.txt"
@@ -1052,6 +1082,9 @@ def test_loopback_http_requires_session_and_same_origin(dashboard):
         assert status == 202
         result = json.loads(body)
         assert wait_job(dashboard, result["job"])["status"] == "finished"
+        status, _, body = request("GET", f"/api/runs/{result['run_id']}/icm?stage=01_scope", **auth)
+        assert status == 200 and json.loads(body)["layers"][0]["source"] == "IDENTITY.md"
+        assert request("GET", f"/api/runs/{result['run_id']}/icm?stage=../.env", **auth)[0] == 404
         assert request("GET", "/.env", **auth)[0] == 404
         assert request("GET", "/api/runs/not-a-run", **auth)[0] == 404
         assert request("POST", "/api/history/remove", {"run_ids": []}, **auth)[0] == 422

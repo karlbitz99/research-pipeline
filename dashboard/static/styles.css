@@ -441,6 +441,39 @@ blockquote { margin: 0; padding: var(--space-3) var(--space-4); border-left: 4px
 .artifact-path { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
 .artifact-code { padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--sunken); font-size: .8125rem; line-height: 1.7; max-height: 70vh; overflow: auto; }
 .artifact-editor { font: .8125rem/1.7 var(--font-mono); min-height: 440px; tab-size: 2; white-space: pre; }
+/* ICM view: five context layers stepping in from general to specific, then the Inputs table. */
+.file-button.icm-chip { color: var(--accent); font-weight: 650; }
+.icm, .icm-body { display: grid; gap: var(--space-4); }
+.icm-head { display: grid; gap: var(--space-2); }
+.icm-head > p:not(.eyebrow):not(.notice), .icm-about { font-size: var(--text-sm); color: var(--muted); max-width: 85ch; }
+.icm h4 { font-size: var(--text-sm); margin-top: var(--space-2); }
+.icm-layers { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.icm-layers li[data-layer="1"] { margin-left: 14px; }
+.icm-layers li[data-layer="2"] { margin-left: 28px; }
+.icm-layers li[data-layer="3"] { margin-left: 42px; }
+.icm-layers li[data-layer="4"] { margin-left: 56px; }
+.icm-layer { padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-md); background: var(--sunken); }
+.icm-layer > summary, .icm-layer.static { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.icm-layer > summary { cursor: pointer; }
+.icm-layer.static { padding-block: var(--space-3); border-left-style: dashed; font-size: var(--text-sm); }
+.icm-layer[open] { background: var(--surface); }
+.icm-layer > .icm-about { margin-top: var(--space-2); }
+.icm-layer .markdown { max-width: none; margin: var(--space-3) 0 var(--space-2); font-size: 1rem; }
+.icm-layer .markdown :is(td, th) { overflow-wrap: normal; }
+.icm-layer .markdown td:first-child { white-space: nowrap; }
+.icm-badge { min-width: 4.6em; color: var(--accent); font: 700 var(--text-xs)/1.5 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
+.icm-source { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.icm-where { margin-left: auto; font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
+.icm-table { overflow-x: auto; }
+.icm-inputs { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.icm-inputs th, .icm-inputs td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.icm-inputs th { font-size: var(--text-xs); font-weight: 650; color: var(--muted); }
+.icm-inputs .mono { font-size: .8125rem; overflow-wrap: normal; text-align: left; }
+.icm-inputs td:nth-child(2) { min-width: 12ch; }
+@media (max-width: 640px) {
+  .icm-layers li[data-layer] { margin-left: 0; }
+  .icm-where { margin-left: 0; flex-basis: 100%; }
+}
 /* Serif type is research text: reports, drafts, and quotes. Sans type is the tool talking. */
 .markdown { width: 100%; max-width: 70ch; margin-inline: auto; font: 400 1.125rem/1.7 var(--font-read); overflow-wrap: anywhere; }
 .markdown > * + * { margin-top: 1em; }

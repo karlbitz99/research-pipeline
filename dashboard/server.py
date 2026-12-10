@@ -94,6 +94,9 @@ REVISION_INPUTS = ("report.md", "04_evidence/evidence.json", "03_read/documents.
 SAFE_FOLDERS = {*STAGES, "recordings", "factory", "reviews"}
 SHORT_SOURCE_CHARS = 1500
 COVERAGE = "03_read/coverage.json"  # Holds the reviewer's coverage decision, not an edit.
+# The stages that send their frozen context to a model. Discover and Read are Python only.
+MODEL_STAGES = {"01_scope", "04_evidence", "05_draft", "06_verify"}
+INPUT_ROW = re.compile(r"\|\s*(reference|working|mechanical)\s*\|\s*`?([^|`]+?)`?\s*\|\s*([^|]*?)\s*\|\s*")
 # Removed runs wait here. RUN_ID cannot name it, and listings only look one level down.
 TRASH = ".trash"
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
@@ -625,6 +628,82 @@ class Dashboard:
             if result.get("presentation"):
                 result["presentation"]["traceability"] = self.report_traceability(run, formatted)
         return scrub(result)
+
+    def icm(self, run_id: str, stage: str) -> dict:
+        """Show what ICM gave one stage: its context layers and its declared inputs.
+
+        A stage that has run shows the bundle frozen on its first attempt, which is what the
+        model received. A stage that has not run yet shows the live contract it will freeze.
+        """
+        if stage not in STAGES:
+            raise RequestError("Stage not found.", 404)
+        run = self.locate(run_id)
+        generation = self.manifest(run_id).generation
+        folder = run / "factory" / str(generation)
+        rounds = sorted(int(path.name.split("-", 1)[0]) for path in folder.glob(f"*-{stage}.json")
+                        if path.name.split("-", 1)[0].isdigit())
+        saved, source = None, None
+        if rounds:
+            relative = f"factory/{generation}/{rounds[-1]}-{stage}.json"
+            path = within(run, relative)
+            if path.stat().st_size <= 2_000_000:
+                try:
+                    saved = read_json(path)
+                except PipelineError:
+                    saved = None
+            if (isinstance(saved, dict) and isinstance(saved.get("references"), dict)
+                    and all(isinstance(saved.get(key), str) for key in ("identity", "routing", "contract"))):
+                source = relative
+            else:
+                saved = None
+        if saved is None:
+            try:
+                contract = within(self.root / "stages", f"{stage}/CONTEXT.md").read_text()
+                references = {}
+                for line in contract.split("## Inputs", 1)[-1].splitlines():
+                    match = INPUT_ROW.fullmatch(line.strip())
+                    if match and match[1] == "reference":
+                        if Path(match[2]).parts[0] not in {"references", "_config"} or not match[2].endswith(".md"):
+                            raise RequestError("This stage names a reference outside references/.", 404)
+                        references[match[2]] = within(self.root, match[2]).read_text()
+                saved = {"identity": within(self.root, "IDENTITY.md").read_text(),
+                         "routing": within(self.root, "CONTEXT.md").read_text(),
+                         "contract": contract, "references": references}
+            except (OSError, PipelineError) as exc:
+                raise RequestError("This workspace has no ICM files for that stage.", 404) from exc
+        model = stage in MODEL_STAGES
+        delivery = {
+            "reference": "System message, layer 3" if model else "Frozen with the instructions; no model reads it here",
+            "working": "Data message, marked untrusted (layer 4)" if model else "Read by Python",
+            "mechanical": "Python only; never sent to the model",
+        }
+        inputs, in_section = [], False
+        for line in saved["contract"].splitlines():
+            if line.startswith("## "):
+                in_section = line.strip() == "## Inputs"
+            match = in_section and INPUT_ROW.fullmatch(line.strip())
+            if match:
+                role, path, use = match.groups()
+                try:
+                    viewable = role != "reference" and bool(self.artifact_path(run, path))
+                except (RequestError, PipelineError):
+                    viewable = False
+                inputs.append({"role": role, "path": path, "use": use,
+                               "delivery": delivery[role], "saved": viewable})
+        layers = [
+            {"layer": 0, "name": "Identity", "source": "IDENTITY.md", "content": saved["identity"]},
+            {"layer": 1, "name": "Routing", "source": "CONTEXT.md", "content": saved["routing"]},
+            {"layer": 2, "name": "Stage contract", "source": f"stages/{stage}/CONTEXT.md",
+             "content": saved["contract"]},
+            *({"layer": 3, "name": "Reference", "source": name, "content": text}
+              for name, text in saved["references"].items() if isinstance(text, str)),
+        ]
+        note = None
+        if source is None and is_legacy(run):
+            note = "This run uses an older runtime. The current contract is shown, and that runtime's may differ."
+        return scrub({"run_id": run_id, "stage": stage, "generation": generation, "model": model,
+                      "frozen": source is not None, "bundle": source, "rounds": rounds,
+                      "layers": layers, "inputs": inputs, "note": note})
 
     def report_revision(self, run: Path) -> dict | None:
         """Expose an explicitly authored revision only while its evidence bindings match."""
@@ -1524,6 +1603,9 @@ class Handler(BaseHTTPRequestHandler):
             if match := re.fullmatch(r"/api/runs/([^/]+)/artifact", path):
                 relative = parse_qs(parsed.query).get("path", [""])[0]
                 return self.json(200, app.artifact(match[1], relative))
+            if match := re.fullmatch(r"/api/runs/([^/]+)/icm", path):
+                stage = parse_qs(parsed.query).get("stage", [""])[0]
+                return self.json(200, app.icm(match[1], stage))
             raise RequestError("Not found.", 404)
         except Exception as exc:
             self.error(exc)
