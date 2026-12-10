@@ -17,15 +17,27 @@ This is a learning project and a working prototype, not a finished research prod
 
 ## Quick start: no keys needed
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.11. The setup below selects
-**Python 3.11.8** to match the saved examples. From the project folder:
+From the project folder, on macOS or Linux:
+
+```sh
+./scripts/start.sh
+```
+
+The script installs [uv](https://docs.astral.sh/uv/) if it's missing (it asks first), then
+**Python 3.11.8** to match the saved examples and the locked dependencies. It runs an offline
+demo to check the install, offers to save keys for live research, and opens the dashboard at
+**http://127.0.0.1:8765**. Run it again whenever you want the dashboard; it skips the steps
+that are already done. `./scripts/start.sh --help` lists the options, such as `--offline` to
+start without loading your keys.
+
+To set up by hand instead, install uv and run:
 
 ```sh
 uv sync --python 3.11.8 --locked --no-editable
 uv run --no-editable python dashboard/server.py
 ```
 
-Open **http://127.0.0.1:8765** and choose **Try demo**. The demos use the real workflow with
+In the dashboard, choose **Try demo**. The demos use the real workflow with
 scripted answers and made-up sources. They need no accounts and make no outside calls, but
 they can't research a new question.
 
@@ -97,13 +109,15 @@ Live runs use your own accounts and **can cost money**.
 
 1. Create a fine-grained Hugging Face token that can make calls to Inference Providers, and
    get a SerpApi key. Check that both accounts have credit or quota.
-2. Save the keys with hidden prompts. They go into `.env`, which Git ignores:
+2. Save the keys with hidden prompts. They go into `.env`, which Git ignores.
+   `./scripts/start.sh` offers this step when `.env` has no keys, or run it yourself:
 
    ```sh
    uv run --no-editable python scripts/configure_keys.py
    ```
 
-3. Start the dashboard with your keys and choose **New research**:
+3. Start the dashboard with your keys and choose **New research**. `./scripts/start.sh`
+   loads `.env` when it holds both keys; by hand:
 
    ```sh
    uv run --env-file .env --no-editable python dashboard/server.py
@@ -170,9 +184,9 @@ Rerunning a stage and upgrading an old run are covered in [operations](docs/oper
 
 ## Project status
 
-As of 9 December 2026:
+As of 10 December 2026:
 
-- **Tests:** 324 pytest checks and 30 Node dashboard checks pass, without credentials or live
+- **Tests:** 331 pytest checks and 30 Node dashboard checks pass, without credentials or live
   calls. Both saved examples replay byte for byte.
 - **Live runs:** 10 have finished end to end, on schemas 2 to 6. The current runtime (schema 9)
   has not had a live run yet; what it added is tested against mocked services.

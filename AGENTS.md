@@ -14,6 +14,7 @@
 
 Run from the repository root with Python 3.11 and uv:
 
+- `./scripts/start.sh`: set up a fresh clone (uv, Python 3.11.8, locked dependencies, an offline demo check, optional keys) and start the dashboard; `--help` lists options.
 - `uv sync --locked --no-editable`: install locked dependencies, including development tools.
 - `uv sync --locked --no-editable --reinstall-package icm-research-pipeline`: rebuild installed code after Python source edits.
 - `uv run --no-editable research demo --auto-approve`: execute the offline fixture workflow; omit `--auto-approve` to review each stage.

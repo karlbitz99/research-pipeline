@@ -7,6 +7,13 @@
       "runtimeArgs": ["run", "--env-file", ".env", "--no-editable", "python", "dashboard/server.py"],
       "port": 8765,
       "url": "http://localhost:8765"
+    },
+    {
+      "name": "dashboard-demo",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--no-editable", "python", "dashboard/server.py", "--workspace", "../../relay-demo"],
+      "port": 8765,
+      "url": "http://localhost:8765"
     }
   ]
 }

@@ -6,6 +6,10 @@ Linux; the per-run file lock uses `fcntl`.
 
 ## Command reference
 
+On a fresh clone, `./scripts/start.sh` installs everything, checks it with an offline demo,
+and starts the dashboard; `./scripts/start.sh --no-start` stops after the check. The
+commands below assume that setup.
+
 ```sh
 uv run --no-editable research demo
 uv run --no-editable research demo --topic urban-trees --auto-approve

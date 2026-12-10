@@ -3,13 +3,13 @@
 What has been checked, and what that does and doesn't show. Earlier checks, from 23 November to
 2 December 2026, are in the [validation log](history/validation-log.md).
 
-## Current state, 9 December 2026
+## Current state, 10 December 2026
 
 Schema 9 runtime, Python 3.11.8, locked packages.
 
 | Check | Result |
 | --- | --- |
-| Python tests | 324 passed |
+| Python tests | 331 passed |
 | Dashboard progress tests (Node) | 30 passed; the Python tests run them when Node is installed |
 | Ruff | Passed |
 | Full offline check (`scripts/check_submission.py`) | Passed: tests, lint, and both demos completed and replayed byte for byte, with no external requests |

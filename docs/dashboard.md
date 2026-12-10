@@ -10,7 +10,9 @@ in [architecture](architecture.md#the-dashboard); its visual and wording rules a
 
 ## Start and stop
 
-From the project folder, after `uv sync --locked --no-editable`:
+`./scripts/start.sh` sets everything up and starts the dashboard in one step. It loads `.env`
+when that file holds both keys; add `--offline` to start without them. To start it by hand,
+from the project folder, after `uv sync --locked --no-editable`:
 
 ```sh
 # Offline demos and saved runs; no keys needed.

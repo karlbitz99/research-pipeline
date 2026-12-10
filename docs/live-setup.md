@@ -17,7 +17,8 @@ Then run this in your own Terminal window:
 uv run --no-editable python scripts/configure_keys.py
 ```
 
-The helper prompts for each key with hidden input. Pasting may show no characters;
+`./scripts/start.sh` offers to run this helper when `.env` has no keys yet. The helper
+prompts for each key with hidden input. Pasting may show no characters;
 press Enter after each key. It preserves other settings, saves `.env` atomically with
 owner-only permissions, and refuses input if the terminal cannot hide it. The script
 does not contact either service. Keep the key values out of chat and screenshots.
