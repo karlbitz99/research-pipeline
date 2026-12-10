@@ -112,6 +112,7 @@ last a year and allows TestFlight.
 | More than one iPhone is plugged in | Add `--device UDID`. `xcrun devicectl list devices` lists the IDs. |
 | "Installed, but the app did not open" | The phone was locked. Unlock it and open Research Relay yourself; it loads the keys when it opens. |
 | You want to keep the keys already in the app | Add `--no-keys` to the command. |
+| The clone is on the Desktop or in Documents, and iCloud Drive syncs those folders | Nothing to do. iCloud tags the build's folders in a way code signing refuses, so the script notices and signs the app from an untagged copy in `~/Library/Caches/ResearchRelay`. Only the iPhone build does this. If a Simulator build from such a folder fails at signing, clone into one iCloud doesn't sync, such as `~/Projects`. |
 
 ### More options
 

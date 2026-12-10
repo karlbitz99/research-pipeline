@@ -219,15 +219,33 @@ if [[ -z $team ]]; then
   team=$teams[1]
 fi
 
+project=$XCODE derived=$IOS/build/$APP/ios/device
+# iCloud Drive, which syncs Desktop and Documents when that is turned on, tags every bundle
+# folder (.framework, .xcodeproj) with Finder information within seconds, and codesign refuses
+# an app that carries it. Removing the tags does not last, so build from an untagged copy
+# outside the synced folder. rsync leaves the tags behind. (The listing is read whole: with
+# pipefail, `grep -q` closing the pipe early would make the check fail.)
+tags=$(xattr -r $XCODE 2>/dev/null || true)
+if [[ $tags == *com.apple.FinderInfo* || $tags == *com.apple.ResourceFork* ]]; then
+  stage=$HOME/Library/Caches/ResearchRelay/$(print -rn -- $IOS | shasum | cut -c1-12)
+  echo "This clone is in a folder iCloud Drive syncs, so the app is signed from a copy in"
+  echo "  $stage"
+  mkdir -p $stage
+  rsync -a --delete $XCODE/ $stage/xcode/
+  project=$stage/xcode derived=$stage/device
+fi
 echo "Signing for team $team and building for the iPhone ..."
-derived=$IOS/build/$APP/ios/device
-xcodebuild -project "$XCODE/Research Relay.xcodeproj" -scheme "Research Relay" \
+xcodebuild -project "$project/Research Relay.xcodeproj" -scheme "Research Relay" \
   -configuration Debug -destination "platform=iOS,id=$udid" -derivedDataPath $derived \
   -allowProvisioningUpdates DEVELOPMENT_TEAM=$team CODE_SIGN_STYLE=Automatic \
   build > $IOS/build/$APP/device-build.log 2>&1 || {
-    grep -E 'error:|requires a development team|No profiles|not registered' \
+    grep -E 'error:|requires a development team|No profiles|not registered|detritus' \
       $IOS/build/$APP/device-build.log | sort -u | head -8
     echo "Build failed; the full log is $IOS/build/$APP/device-build.log"
+    if grep -q detritus $IOS/build/$APP/device-build.log; then
+      echo "Finder information on the build's files stopped code signing. Clone the repository"
+      echo "into a folder iCloud Drive does not sync, such as ~/Projects, and run this again."
+    fi
     echo "If it mentions a team or profile, open the project in Xcode once and choose your team:"
     echo "  open \"$XCODE/Research Relay.xcodeproj\"   (Signing & Capabilities > Team)"
     exit 1
