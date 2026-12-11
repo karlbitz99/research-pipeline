@@ -26,21 +26,38 @@ the script again to renew it. Your runs and keys are kept.
 
 ## Quick start: from a fresh clone to your iPhone
 
-You need a Mac, a USB cable and an Apple ID; a free one works. The app runs on the phone itself,
-so once it's installed it works away from the Mac.
+The app runs on the phone itself, so once it's installed it works away from the Mac. You need:
+
+- **A Mac with Apple silicon.** No one has tried an Intel Mac, and the Simulator build doesn't
+  support one.
+- **An iPhone on iOS 15 or later**, and a USB cable for it.
+- **An Apple ID.** A free one works, within the limits in [step 7](#7-renew-every-7-days).
+- **About 15 GB of free disk space**, and more while Xcode installs. On the Mac it was tested on,
+  Xcode takes 3.5 GB, its iOS platform 8.5 GB, Rust 2 GB and the app's build under 1 GB.
+- **An Xcode version that supports your iPhone's iOS.** The newest Xcode from the App Store does.
+
+So far it has been tested on one setup: an iPhone 14 Pro on iOS 27.2.1, built with Xcode 26.6 on
+macOS 26 ([test record](ios-internals.md)).
 
 ### 1. Set up the Mac (once)
 
 1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) from the Mac App Store and open
-   it once. In Xcode, go to **Settings > Components** and install the **iOS** platform.
+   it once. In Xcode, go to **Settings > Components** and install the **iOS** platform. The script
+   needs it even when you only build for an iPhone.
 2. Still in Xcode, go to **Settings > Accounts**, click **+** and add your Apple ID. Select it,
    click **Manage Certificates > + > Apple Development**, then close Xcode.
-3. Install uv and Rust:
+3. Install [Homebrew](https://brew.sh) if you don't have it. The command is on its home page.
+4. Install uv and Rust, and add Rust's two iOS targets. The script stops if the targets are
+   missing.
 
    ```sh
    brew install uv rustup
    rustup default stable
+   rustup target add aarch64-apple-ios aarch64-apple-ios-sim
    ```
+
+   To skip Homebrew, use [uv's installer](https://docs.astral.sh/uv/getting-started/installation/)
+   and [rustup.rs](https://rustup.rs) instead, then run the last two lines.
 
 ### 2. Get the code
 
@@ -66,9 +83,9 @@ The keys go into `.env` on your Mac, which Git ignores. Step 5 copies them into 
 
 1. Plug the iPhone into the Mac and unlock it. Tap **Trust This Computer** and enter your
    passcode.
-2. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode**. The phone restarts;
-   confirm when it asks. This setting only appears after the phone has been connected to a Mac
-   with Xcode.
+2. On iOS 16 or later, turn on **Settings > Privacy & Security > Developer Mode**. The phone
+   restarts; confirm when it asks. This setting only appears after the phone has been connected to
+   a Mac with Xcode. iOS 15 has no Developer Mode, so skip this step there.
 
 ### 5. Install the app
 
@@ -99,9 +116,12 @@ screen.
 
 With a free Apple ID, the app stops opening after 7 days. Plug the phone in, unlock it and run
 the same command from step 5. Your runs and keys are kept, and any changed keys in `.env` come
-across. Deleting the app deletes its runs. A paid
-[Apple Developer Program](https://developer.apple.com/programs/) membership makes an install
-last a year and allows TestFlight.
+across. Deleting the app deletes its runs.
+
+A free Apple ID has two more limits: at most 3 apps installed this way on a phone at once, and
+at most 10 new app IDs a week. Keeping the same `--bundle-id` uses only one. A paid
+[Apple Developer Program](https://developer.apple.com/programs/) membership removes these limits,
+makes an install last a year and allows TestFlight.
 
 ### If something goes wrong
 
@@ -127,8 +147,8 @@ update the app.
 
 ## Run it in the Simulator
 
-You need Xcode with its iOS platform, uv, and Rust, as in step 1 of the quick start, but no Apple
-ID or phone.
+You need an Apple silicon Mac set up as in step 1 of the quick start, with Xcode, its iOS
+platform, uv, Rust and Rust's iOS targets, but no Apple ID or phone.
 
 ```sh
 ios/scripts/build_app.sh
